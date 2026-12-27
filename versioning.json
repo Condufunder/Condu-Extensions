@@ -1,0 +1,71 @@
+{
+  "buildTime": "2026-12-27T17:31:00.000Z",
+  "builtWith": {
+    "toolchain": "1.0.0-alpha.95",
+    "types": "1.0.0-alpha.95"
+  },
+  "repository": {
+    "name": "Condu’s Extensions",
+    "description": "Comics and light novels for Paperback 0.9."
+  },
+  "sources": [
+    {
+      "name": "ComixTo Plus",
+      "description": "One version per chapter with ranked translation groups and automatic fallback.",
+      "version": "2.0.0",
+      "icon": "icon.png",
+      "language": "en",
+      "contentRating": "MATURE",
+      "capabilities": [
+        1,
+        16,
+        4,
+        64,
+        32
+      ],
+      "badges": [
+        {
+          "label": "Groups",
+          "backgroundColor": "#136996",
+          "textColor": "#FFFFFF"
+        }
+      ],
+      "developers": [
+        {
+          "name": "Condufunder",
+          "github": "https://github.com/Condufunder"
+        }
+      ],
+      "id": "ComixToPlus"
+    },
+    {
+      "name": "Ranobes Reader",
+      "description": "Light novels in native text or image pages with shared themes and custom colors.",
+      "version": "2.0.0",
+      "icon": "icon.png",
+      "language": "en",
+      "contentRating": "ADULT",
+      "capabilities": [
+        1,
+        16,
+        4,
+        64,
+        32
+      ],
+      "badges": [
+        {
+          "label": "Novel",
+          "backgroundColor": "#34745B",
+          "textColor": "#FFFFFF"
+        }
+      ],
+      "developers": [
+        {
+          "name": "Condufunder",
+          "github": "https://github.com/Condufunder"
+        }
+      ],
+      "id": "RanobesReader"
+    }
+  ]
+}

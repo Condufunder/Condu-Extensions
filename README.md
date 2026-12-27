@@ -1,2 +1,51 @@
-# Condu-Extensions
-Condu’s Extensions for Paperback 0.9 · ComixTo Plus and Ranobes Reader
+# Condu’s Extensions
+
+[Add to Paperback 0.9](https://condufunder.github.io/Condu-Extensions/) · [Manifest](versioning.json) · [License](LICENSE)
+
+One repository contains **ComixTo Plus** and **Ranobes Reader**. Both are native Paperback 0.9 sources. Open the installer in Safari, add the repository, then tap **Get** for each source you want. For manual setup use **Settings → Extensions → + → Source Repository** with this base URL.
+
+```
+https://condufunder.github.io/Condu-Extensions
+```
+
+## Migrating
+
+Look for **Condu’s Extensions** and version **2.0.0**. Paperback can keep showing the old repository headings until you remove those repository entries. The 0.8 repositories remain available separately. Keep your library, backups and downloads while confirming the new sources work. Refresh a title’s chapters and use Add Source to rematch it if needed. Existing source IDs are retained. The app may store preferences, downloads and reading progress separately by version or repository. Reading position inside a chapter can change with the reading format.
+
+## ComixTo Plus
+
+Open a series or refresh its chapters. In the extension settings, open **Series Preferences**, select the title, then choose up to three groups. Refresh chapters after changes. The list remembers 24 recent series. Opening a title again restores access to its saved rule.
+
+1. The first available per-series preference wins for each chapter.
+2. **Global Priority** can add groups in order, for example `First Team > Backup Team > Ungrouped`.
+3. **Follow Last Read Scanlator** uses the group of the last successfully loaded chapter for that title and language. Preloading and downloads can also count as loads.
+4. Other credited releases precede uncredited ones. A consistent ID breaks ties. The extension uses your preferences to choose quality.
+
+**One Version Only** is on by default. Decimal chapters and languages stay separate. **Match Missing Volumes** merges a chapter missing its volume with a single known volume. Multiple explicit volumes remain distinct. Turn off **One Version Only** to compare teams. **Remove Duplicate Chapters** then keeps one release per group. **Show All Versions** overrides both for one series. The optional group filter always applies before ranking.
+
+## Ranobes Reader
+
+Search for **Reader Preview** or open **Try the reader** to test an original sample. The settings apply to newly opened chapters. Reopen the title and try an uncached chapter after switching formats. A previously downloaded chapter can retain the old format.
+
+- **Text** is the default. It returns XHTML to the native novel reader with emphasis, paragraph formatting and optional colors. Disable **Apply style to text** to use Paperback’s styling. Some app themes can override supplied CSS.
+- **Images** produces PNG pages on the device. This gives the two background and text colors fixed pixel values. It trades selectable text for predictable layout and uses more storage. It needs access to the static template on GitHub Pages while first loading pages.
+- Shared choices include **Green**, **Dark Green**, **Dark Blue**, **Dark AMOLED**, custom six-digit hex colors, serif or sans serif, sizes 14–24 and three line spacings. Text uses system fonts. Images uses Noto fonts. Rare symbols may be replaced and illustrations use their alternative text when available.
+- **Latest Updates** uses the chapter update feed. **Most Popular** ranks by total views. Searches with a title or filters sort by chapter update time in batches of at most five result pages. Other native search filters and sorts are available.
+- Large books use the first, second and last index pages to compute reading order, then fetch the required middle pages on demand. The displayed number can be an ordinal until the page loads, particularly for prologues and extras. Refresh the list if the site changes during loading.
+- If Ranobes needs verification, open **Open ranobes.net** in source settings and complete the site’s check there.
+
+## Data use
+
+The sources contact their respective websites for catalogs, chapters, images and normal browsing. There is no added analytics or diagnostic upload. Preferences, recent groups, site sessions and the recent Ranobes index stay in Paperback’s extension storage. Images saves up to eight chapter layouts including text locally, then replaces each static template with a locally rendered PNG in the 0.9 response hook. GitHub Pages receives a slot, random token and page number in the template request, along with ordinary connection metadata such as IP and time. No novel text or title is included in that request. **Clear page and list cache** removes those layouts and the index. Paperback handles its own downloads and reading history.
+
+## Build and verification
+
+Use Node 22 or newer. Run `node build.mjs` and `node --test test.cjs`. The tests need `pngjs` version 7, available with `npm install --no-save --package-lock=false pngjs@7`. The builder verifies pinned distributions before packaging. For an offline build provide a directory with the three pinned files named `comix.js`, `ranobes.js` and `renderer.js` as its first argument. Tests run the installable bundles with a simulated 0.9 bridge, synthetic site responses and PNG decoding. No user data or downloaded novels are included. Live websites and iPhone rendering require separate checks.
+
+## Credits
+
+The combined adaptations are GPL-3.0-only. The original sources retain their respective licenses.
+
+- [Comix 1.4.62.2 by Nicartjay and keiyoushi](https://github.com/Nicartjay/PaperbackExt/tree/6dc24e3aeb92ed5a0751e9550f9cb62027cc4b59/src/Comix) supplies the 0.9 browsing and reading implementation. See [the MIT notice](ComixToPlus/NOTICE.txt). Plus adds chapter metadata, translation selection, settings and ID mapping adapted from [ComixTo Plus 1.0.1](https://github.com/Condufunder/ComixTo-Plus/tree/4bc40dba1080d735c4d0abf10dbce3eae9a12a27).
+- [Ranobes 1.0.0-alpha.72 by Inkdex and Popmango](https://github.com/PoppingMangoSources/general-extensions-mangago/tree/ffc30b9fc037238cd2df856763dd1aace418cdbb/src/Ranobes) supplies the 0.9 session handling, search, metadata and native novel foundation, GPL-3.0-or-later. This version extends it with a new chapter index, discovery, clean XHTML, settings, themes and image mode.
+- [Ranobes Reader 1.1.1](https://github.com/Condufunder/Ranobes-Reader/tree/539f396e36691fec613623c586d4f42f421d4208) supplies the position index and image renderer. See [font and compression notices](RanobesReader/NOTICES.txt).
