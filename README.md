@@ -10,9 +10,31 @@ https://condufunder.github.io/Condu-Extensions
 
 ## Migrating
 
-Look for **Condu’s Extensions** with **Ranobes Reader 2.0.1** and **ComixTo Plus 2.0.1**. Paperback can keep showing the old repository headings until you remove those repository entries. The 0.8 repositories remain available separately. Keep your library, backups and downloads while confirming the new sources work. Refresh a title’s chapters and use Add Source to rematch it if needed. Existing source IDs are retained. The app may store preferences, downloads and reading progress separately by version or repository. Reading position inside a chapter can change with the reading format.
+Look for **Condu’s Extensions** with **Ranobes Reader 2.0.1** and **ComixTo Plus 2.1.0**. Paperback can keep showing the old repository headings until you remove those repository entries. The 0.8 repositories remain available separately. Keep your library, backups and downloads while confirming the new sources work. Refresh a title’s chapters and use Add Source to rematch it if needed. Existing source IDs are retained. The app may store preferences, downloads and reading progress separately by version or repository. Reading position inside a chapter can change with the reading format.
 
 ## ComixTo Plus
+
+### Home and search
+
+**Popular** shows the last 30 days by views. **Recently Added** lists new series. **Latest Updates** lists new chapters. Tap a row to see more. Search uses **Best Match** when you type a title. You can also change the sort order, set minimum and maximum chapter counts or paste a Comix title link.
+
+### Alternate names and preferred title
+
+Open a series, expand **About** and look for **Alternate titles**. These names come from Comix. You can hide the list with **Show Alternate Titles**. If Comix provides no other names, the list stays hidden.
+
+To rename a series, open **ComixTo Plus → Series Preferences → your series**. Pick **Preferred Title** or type a **Custom title**. Choose **Comix default** to undo it. Reopen the series to see the name on fresh Home, Search and detail results. Existing library entries may keep cached text or use another primary source. The extension keeps the same series and chapter IDs.
+
+### Translate to English
+
+1. Turn on **Translate in About** in ComixTo Plus settings. It starts off.
+2. Open the series again, expand **About** and tap the **Translate to English** card. The preview is for reading the description. Go back to the original series for chapters and bookmarks.
+3. On builds without the card, use **Series Preferences → your series → Translate to English**. Use **Source language** there if detection misses the language, especially for languages using the Latin alphabet.
+
+A successful translation appears above the original text the next time Paperback requests the series details. A translated title is a machine suggestion and may differ from the published English title. You can select it in **Preferred Title**. A romanized title without a native name may need a custom title.
+
+The extension asks [MyMemory](https://mymemory.translated.net/doc/spec.php) for English text when the translation preview is requested or you press the settings button. It sends the source description and a source title where available, paragraph by paragraph. The service receives ordinary network information such as your IP address. It has [usage limits](https://mymemory.translated.net/doc/usagelimits.php). If a translation fails or is too long, the original stays available. This feature does not translate chapter images.
+
+With translation enabled, up to 16 recent descriptions and translations are kept locally. **Clear Translation History** or turning off translation clears this extension cache. Preferred names and group choices remain. Paperback may separately cache details you have already opened.
 
 ### Website verification
 
@@ -56,7 +78,7 @@ Search for **Reader Preview** or open **Try the reader** to test an original sam
 
 ## Data use
 
-The sources contact their respective websites for catalogs, chapters, images and normal browsing. There is no added analytics or diagnostic upload. Preferences, recent groups, site sessions and the recent Ranobes index stay in Paperback’s extension storage. Images saves up to eight chapter layouts including text locally, then replaces each static template with a locally rendered PNG in the 0.9 response hook. GitHub Pages receives a slot, random token and page number in the template request, along with ordinary connection metadata such as IP and time. No novel text or title is included in that request. **Clear page and list cache** removes those layouts and the index. Paperback handles its own downloads and reading history.
+The sources contact their respective websites for catalogs, chapters, images and normal browsing. There is no added analytics or diagnostic upload. Preferences, recent series names and groups, site sessions and the recent Ranobes index stay in Paperback’s extension storage. The optional MyMemory requests described above omit Comix cookies, custom names, reading progress and chapter data. Images saves up to eight chapter layouts including text locally, then replaces each static template with a locally rendered PNG in the 0.9 response hook. GitHub Pages receives a slot, random token and page number in the template request, along with ordinary connection metadata such as IP and time. No novel text or title is included in that request. **Clear page and list cache** removes those layouts and the index. Paperback handles its own downloads and reading history.
 
 ## Build and verification
 

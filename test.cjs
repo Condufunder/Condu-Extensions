@@ -495,3 +495,225 @@ test('a stalled chapter request releases the series without retrying in the back
   source.captureChapters=async()=>[ch(1,1,'Example')]
   assert.equal((await source.getChapters(series)).length,1)
 })
+
+// Title metadata, translation provider and catalog data are local fixtures.
+function comicFixture(data,translate) {
+  const calls=[]
+  const app=run(comic,{},new Map(),{scheduleRequest:async req=>{
+    calls.push(req)
+    assert.equal(new URL(req.url).origin,'https://api.mymemory.translated.net')
+    const params=new URL(req.url).searchParams
+    const response=await translate?.(params.get('q'),params.get('langpair'))
+    if(typeof response==='object') return response
+    return [{status:200},ab(JSON.stringify({responseStatus:200,responseData:{translatedText:response}}))]
+  }})
+  const fixture={hid:'a1',title:'Aoku Somero',type:'manga',poster:{medium:'/covers/soccer.jpg'},
+    synopsis:'サッカーが好きな二人の兄弟。',altTitles:['蒼く染めろ',' Aoku   Somero ','蒼く染めろ'],...data}
+  app.source.fetchCheerio=async()=>()=>({first:()=>({text:()=>JSON.stringify({queries:{detail:{result:fixture}}})})})
+  return {...app,requests:calls,fixture}
+}
+const translationCard=info=>info.extras?.find(section=>section.id==='english-preview')?.items[0]
+test('Comix shows the three Home lists in order and paginates by the correct date or view count',async()=>{
+  const {source}=run(comic)
+  let pages=[]
+  source.captureBrowse=async url=>{
+    const params=new URL(url).searchParams
+    const page=Number(params.get('page')||1)
+    pages.push(params.get('sort'))
+    assert.equal(params.has('q'),false)
+    return {items:[{title:'Series',url:'/title/a1-aoku-somero',poster:{medium:'/cover.jpg'}}],hasNextPage:page===1}
+  }
+  const all=await source.getDiscoverSections()
+  assert.deepEqual(Array.from(all,s=>s.title),['Popular','Recently Added','Latest Updates'])
+  for (const s of all) {
+    const first=await source.getDiscoverSectionItems(s)
+    assert.equal(first.items[0].mangaId,'a1')
+    assert.equal(first.items[0].imageUrl,comixHome+'cover.jpg')
+    assert.equal(first.items[0].type,'simpleCarouselItem')
+    assert.equal(first.metadata.page,2)
+    assert.equal((await source.getDiscoverSectionItems(s,first.metadata)).metadata,undefined)
+  }
+  assert.deepEqual(pages,['views_30d','created_at','chapter_updated_at'].flatMap(k=>[k+':desc',k+':desc']))
+  assert.equal(source.mangaUrl('a1'),comixHome+'title/a1-aoku-somero')
+})
+test('alternate names are visible in About and native metadata, with no translation request by default',async()=>{
+  const {source,requests,change}=comicFixture({alt_titles:['Also known as','aoku somero'],englishTitle:'Dye Blue, Even If You Die.'})
+  const info=(await source.getMangaDetails('a1')).mangaInfo
+  assert.deepEqual(Array.from(info.secondaryTitles),['Dye Blue, Even If You Die.','蒼く染めろ','Also known as'])
+  assert.match(info.synopsis,/Alternate titles\n• Dye Blue, Even If You Die.\n• 蒼く染めろ\n• Also known as/)
+  assert.equal(info.primaryTitle,'Aoku Somero')
+  assert.equal(translationCard(info),undefined)
+  await change(await source.getSettingsForm(),'showAliases',false)
+  const plain=(await source.getMangaDetails('a1')).mangaInfo
+  assert.doesNotMatch(plain.synopsis,/Alternate titles/)
+  assert.deepEqual(plain.secondaryTitles,info.secondaryTitles)
+  assert.equal(requests.length,0)
+})
+test('opt-in translation card opens an English preview and reuses it on the original series',async()=>{
+  const app=comicFixture({},(q,pair)=>{
+    assert.equal(pair,'ja|en')
+    return q==='蒼く染めろ'?'Dye it blue':'Two brothers love soccer.'
+  })
+  const {source,requests,change,state,fixture}=app
+  const form=await source.getSettingsForm()
+  await change(form,'translateCard',true)
+  const main=await source.getMangaDetails('a1')
+  const card=translationCard(main.mangaInfo)
+  assert.match(card.title,/Translate to English/)
+  assert.equal(requests.length,0)
+  const [preview,twin]=await Promise.all([source.getMangaDetails(card.id),source.getMangaDetails(card.id)])
+  assert.equal(preview.mangaId,card.id)
+  assert.equal((await source.getChapters(preview)).length,0)
+  assert.match(twin.mangaInfo.synopsis,/Two brothers love soccer./)
+  assert.match(preview.mangaInfo.synopsis,/Dye it blue/)
+  assert.match(preview.mangaInfo.synopsis,/サッカー/)
+  assert.equal(requests.length,2)
+  const original=await source.getMangaDetails('a1')
+  assert.equal(original.mangaId,'a1')
+  assert.equal(original.mangaInfo.primaryTitle,'Aoku Somero')
+  assert.match(original.mangaInfo.synopsis,/Two brothers love soccer./)
+  assert.ok(original.mangaInfo.secondaryTitles.includes('Dye it blue'))
+  assert.equal(original.mangaInfo.shareUrl,comixHome+'title/a1')
+  const cold=run(comic,{},state)
+  cold.source.fetchCheerio=source.fetchCheerio
+  assert.match((await cold.source.getMangaDetails('a1')).mangaInfo.synopsis,/Two brothers/)
+  fixture.synopsis='新しい説明。'
+  assert.doesNotMatch((await source.getMangaDetails('a1')).mangaInfo.synopsis,/Two brothers/)
+  assert.equal(requests.length,2)
+})
+const academyTitle="The Academy's Genius Swordsman"
+const academySlug='z7x3-the-academys-genius-swordsman'
+const academyQuery='academy’s genius sword'
+const academyUrl='https://comix.li/browse?q=academy%E2%80%99s+genius+sword&sort=relevance%3Adesc'
+const academyItem={hid:'z7x3',url:'/title/'+academySlug,title:academyTitle,poster:{medium:'/cover.jpg'}}
+test('the exact phone query uses the live Comix Browse URL and a new search restarts on page 1',async()=>{
+  const {source}=run(comic)
+  const calls=[]
+  source.captureBrowse=async url=>{
+    calls.push(url)
+    const q=new URL(url).searchParams.get('q')
+    const match=q===academyQuery ? academyItem : {hid:'other',title:q||'Latest'}
+    return {items:[match],hasNextPage:true}
+  }
+  const first=await source.getSearchResults({title:' '+academyQuery+' '})
+  assert.equal(calls[0],academyUrl)
+  assert.equal(first.items[0].title,academyTitle)
+  assert.equal(first.items[0].mangaId,'z7x3')
+  assert.equal(source.mangaUrl('z7x3'),comixHome+'title/'+academySlug)
+  assert.equal((await source.getSortingOptions())[0].label,'Best Match')
+  const range={title:academyQuery,metadata:{searchMeta:{minChap:'20',maxChap:'300'}}}
+  const filtered=await source.getSearchResults(range,first.metadata)
+  assert.equal(calls[1],academyUrl+'&min_chap=20&max_chap=300')
+  await source.getSearchResults(range,filtered.metadata)
+  assert.equal(calls[2],calls[1]+'&page=2')
+  const other=await source.getSearchResults({title:'A + B & 日本'},first.metadata)
+  assert.equal(other.items[0].title,'A + B & 日本')
+  assert.doesNotMatch(calls[3],/page=|keyword|order%5B/)
+  await source.getSearchResults({title:'A'},first.metadata,{id:'new'})
+  assert.equal(new URL(calls[4]).searchParams.get('sort'),'created_at:desc')
+  await assert.rejects(source.getSearchResults({title:'Book',metadata:{searchMeta:{minChap:'50',maxChap:'1'}}}),/Minimum/)
+  assert.equal(calls.length,5)
+})
+test('preferred names, custom names and reset work before chapters load and persist on Search and Home',async()=>{
+  const roman='Academy ui Cheonjae Kaljabi'
+  const {source,find,select,state,change}=comicFixture({hid:'z7x3',type:'manhwa',title:roman,altTitles:[academyTitle,'아카데미의 천재칼잡이'],synopsis:''})
+  source.captureBrowse=async()=>({items:[{...academyItem,title:roman}],hasNextPage:false})
+  const direct=await source.getSearchResults({title:'https://comix.to/title/'+academySlug+'?a=1'})
+  assert.equal(direct.items[0].title,roman)
+  assert.equal(source.mangaUrl('z7x3'),comixHome+'title/'+academySlug)
+  const settings=await source.getSettingsForm()
+  const getSeries=()=>find(find(settings,'series').form,'series_0').form
+  await select(getSeries(),'preferred',academyTitle)
+  const book=await source.getMangaDetails('z7x3')
+  assert.equal(book.mangaInfo.primaryTitle,academyTitle)
+  assert.deepEqual(Array.from(book.mangaInfo.secondaryTitles),[roman,'아카데미의 천재칼잡이'])
+  assert.equal(book.mangaInfo.synopsis,'Alternate titles\n• '+roman+'\n• 아카데미의 천재칼잡이')
+  const fresh=run(comic,{},state).source
+  fresh.captureBrowse=source.captureBrowse
+  assert.equal((await fresh.getSearchResults({title:academyQuery})).items[0].title,academyTitle)
+  assert.equal((await fresh.getDiscoverSectionItems({id:'popular'})).items[0].title,academyTitle)
+  await change(getSeries(),'customTitle','  My Sword   Series ')
+  assert.equal((await source.getMangaDetails('z7x3')).mangaInfo.primaryTitle,'My Sword Series')
+  await select(getSeries(),'preferred','Comix default')
+  assert.equal((await source.getMangaDetails('z7x3')).mangaInfo.primaryTitle,roman)
+})
+test('manual translation is isolated from preferred names, cookies, scanlator choices and chapter IDs',async()=>{
+  const data={title:'原題',synopsis:'試合に勝つ。',altTitles:['An English alias']}
+  const {source,find,select,change,registry,requests,interceptors}=comicFixture(data,
+    q=>q===data.title?'Original Title':'Win the match.')
+  await source.initialise()
+  source.cookieStorageInterceptor.setCookie(clearance())
+  const form=await source.getSettingsForm()
+  await change(form,'translateCard',true)
+  const original=await source.getMangaDetails('a1')
+  const oldCard=translationCard(original.mangaInfo)
+  source.captureChapters=async()=>[ch(1,1,'Alpha'),ch(2,1,'Beta')]
+  await source.getChapters(original)
+  const prefs=find(find(form,'series').form,'series_0').form
+  await select(prefs,'team_0','Beta')
+  await change(prefs,'customTitle','Only on this phone')
+  await registry.get(find(prefs,'translate').onSelect)()
+  assert.equal(requests.length,2)
+  for (const initial of requests) {
+    const u=new URL(initial.url)
+    assert.equal(u.pathname,'/get')
+    assert.deepEqual([...u.searchParams.keys()],['langpair','q'])
+    assert.ok([data.title,data.synopsis].includes(u.searchParams.get('q')))
+    let req={...initial,headers:{referer:comixHome},cookies:{cf_clearance:'test-only'}}
+    for (const [,hook] of interceptors) req=await registry.get(hook)(req)
+    assert.equal(req.headers.referer,undefined)
+    assert.equal(req.cookies?.cf_clearance,undefined)
+    assert.doesNotMatch(JSON.stringify(req),/Only on this phone|test-only|chapter/)
+  }
+  const updated=await source.getMangaDetails('a1')
+  assert.equal(updated.mangaInfo.primaryTitle,'Only on this phone')
+  assert.match(updated.mangaInfo.synopsis,/Win the match/)
+  await registry.get(find(form,'clearAbout').onSelect)()
+  const cleared=await source.getMangaDetails('a1')
+  assert.equal(cleared.mangaInfo.primaryTitle,'Only on this phone')
+  assert.doesNotMatch(cleared.mangaInfo.synopsis,/Win the match/)
+  assert.deepEqual(values(await source.getChapters(cleared)),['2'])
+  assert.match((await source.getMangaDetails(oldCard.id)).mangaInfo.synopsis,/out of date/)
+  assert.equal(requests.length,2)
+  assert.equal(source.cookieStorageInterceptor.cookiesForUrl(comixHome).length,1)
+})
+test('long paragraphs and emoji split into bounded UTF-8 segments without loss or mixed paragraphs',async()=>{
+  const paragraph='走れ⚽️'.repeat(89)+'。🏆'.repeat(37)
+  const {source,change,requests}=comicFixture({title:'Fixture',altTitles:[],synopsis:paragraph+'\n\n次の試合。'},()=> 'Test')
+  await change(await source.getSettingsForm(),'translateCard',true)
+  const card=translationCard((await source.getMangaDetails('a1')).mangaInfo)
+  const preview=await source.getMangaDetails(card.id)
+  assert.match(preview.mangaInfo.synopsis,/Test/)
+  const sent=requests.map(r=>new URL(r.url).searchParams.get('q'))
+  assert.ok(sent.length>2)
+  assert.equal(sent.pop(),'次の試合。')
+  assert.equal(sent.join(''),paragraph)
+  for (const text of sent) assert.ok(Buffer.byteLength(text)<=500)
+})
+test('a failed provider preserves About and supports an explicit language and retry',async()=>{
+  let limited=true
+  const {source,find,select,change,registry,requests}=comicFixture({altTitles:[],title:'El equipo',synopsis:'Dos hermanos.'},(q,pair)=>{
+    assert.equal(pair,'es|en')
+    if (limited) return [{status:429},ab('')]
+    return q==='El equipo'?'The team':'Two brothers.'
+  })
+  const settings=await source.getSettingsForm()
+  await change(settings,'translateCard',true)
+  assert.equal(translationCard((await source.getMangaDetails('a1')).mangaInfo),undefined)
+  const prefs=find(find(settings,'series').form,'series_0').form
+  await select(prefs,'translateFrom','Spanish')
+  const card=translationCard((await source.getMangaDetails('a1')).mangaInfo)
+  const failure=await source.getMangaDetails(card.id)
+  assert.match(failure.mangaInfo.synopsis,/usage limit/)
+  assert.match(failure.mangaInfo.synopsis,/Dos hermanos/)
+  assert.equal(requests.length,1)
+  limited=false
+  const success=await source.getMangaDetails(card.id)
+  assert.match(success.mangaInfo.synopsis,/Two brothers/)
+  await registry.get(find(prefs,'removeTranslation').onSelect)()
+  assert.doesNotMatch((await source.getMangaDetails('a1')).mangaInfo.synopsis,/Two brothers/)
+  await change(settings,'translateCard',false)
+  assert.equal(translationCard((await source.getMangaDetails('a1')).mangaInfo),undefined)
+  await source.getMangaDetails(card.id)
+  assert.equal(requests.length,3)
+})
