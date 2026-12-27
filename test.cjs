@@ -524,7 +524,8 @@ test('Comix shows the three Home lists in order and paginates by the correct dat
     return {items:[{title:'Series',url:'/title/a1-aoku-somero',poster:{medium:'/cover.jpg'}}],hasNextPage:page===1}
   }
   const all=await source.getDiscoverSections()
-  assert.deepEqual(Array.from(all,s=>s.title),['Popular','Recently Added','Latest Updates'])
+  assert.deepEqual(Array.from(all,s=>s.title),['Popular','Latest Updates','Recently Added'])
+  assert.deepEqual(Array.from(await source.getSortingOptions(),s=>s.id),['relevance','popular','latest','new'])
   for (const s of all) {
     const first=await source.getDiscoverSectionItems(s)
     assert.equal(first.items[0].mangaId,'a1')
@@ -533,7 +534,7 @@ test('Comix shows the three Home lists in order and paginates by the correct dat
     assert.equal(first.metadata.page,2)
     assert.equal((await source.getDiscoverSectionItems(s,first.metadata)).metadata,undefined)
   }
-  assert.deepEqual(pages,['views_30d','created_at','chapter_updated_at'].flatMap(k=>[k+':desc',k+':desc']))
+  assert.deepEqual(pages,['views_30d','chapter_updated_at','created_at'].flatMap(k=>[k+':desc',k+':desc']))
   assert.equal(source.mangaUrl('a1'),comixHome+'title/a1-aoku-somero')
 })
 test('alternate names are visible in About and native metadata, with no translation request by default',async()=>{

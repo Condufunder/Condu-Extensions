@@ -10,13 +10,13 @@ https://condufunder.github.io/Condu-Extensions
 
 ## Migrating
 
-Look for **Condu’s Extensions** with **Ranobes Reader 2.0.1** and **ComixTo Plus 2.1.0**. Paperback can keep showing the old repository headings until you remove those repository entries. The 0.8 repositories remain available separately. Keep your library, backups and downloads while confirming the new sources work. Refresh a title’s chapters and use Add Source to rematch it if needed. Existing source IDs are retained. The app may store preferences, downloads and reading progress separately by version or repository. Reading position inside a chapter can change with the reading format.
+Look for **Condu’s Extensions** with **Ranobes Reader 2.0.1** and **ComixTo Plus 2.1.1**. Paperback can keep showing the old repository headings until you remove those repository entries. The 0.8 repositories remain available separately. Keep your library, backups and downloads while confirming the new sources work. Refresh a title’s chapters and use Add Source to rematch it if needed. Existing source IDs are retained. The app may store preferences, downloads and reading progress separately by version or repository. Reading position inside a chapter can change with the reading format.
 
 ## ComixTo Plus
 
 ### Home and search
 
-**Popular** shows the last 30 days by views. **Recently Added** lists new series. **Latest Updates** lists new chapters. Tap a row to see more. Search uses **Best Match** when you type a title. You can also change the sort order, set minimum and maximum chapter counts or paste a Comix title link.
+**Popular** shows the last 30 days by views. **Latest Updates** lists new chapters. **Recently Added** lists new series. Tap a row to see more. Search uses **Best Match** when you type a title. You can also change the sort order, set minimum and maximum chapter counts or paste a Comix title link.
 
 ### Alternate names and preferred title
 
