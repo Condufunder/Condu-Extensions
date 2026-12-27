@@ -15,7 +15,7 @@ const payload = info=>'<script id="chapters-data" type="application/json">'+JSON
 const path = n=>'/chapters/101/'+(n>1?'page/'+n+'/':'')
 const article='<div id="arrticle"><p onclick="x()">Hello &amp; <em style="color:red">goodbye</em>.<br>Line</p><div class="pubadx">Advertising</div><script>alert(0)</script><p>End.</p></div>'
 const book={mangaId:title,mangaInfo:{primaryTitle:'Test'}}
-function run(id, routes={}, state=new Map()) {
+function run(id, routes={}, state=new Map(), overrides={}) {
   const calls=[],registry=new Map(),interceptors=[]
   const Application={
     getState:key=>state.get(key),setState:(value,key)=>state.set(key,value),
@@ -37,6 +37,7 @@ function run(id, routes={}, state=new Map()) {
     registerInterceptor:(...args)=>interceptors.push(args),
     SelectorRegistry:{selector:key=>registry.get(key)}
   }
+  Object.assign(Application,overrides)
   const ctx={Application,atob,btoa}
   vm.runInNewContext(read(id+'/index.js','utf8'),ctx,{timeout:3000,codeGeneration:{strings:false,wasm:false}})
   assert.deepEqual(Object.keys(ctx.source),[id])
@@ -388,4 +389,109 @@ test('all preview and discovery paths use the same format and can reopen the alt
   assert.equal((await inSearch()).mangaId,link.id)
   assert.equal((await discover()).mangaId,link.id)
   assert.equal((await source.getMangaDetails('reader-preview')).mangaInfo.extras[0].items.length,2)
+})
+
+// All sessions and network responses below are synthetic. No live site tokens.
+const comixHome='https://comix.li/'
+const clearance=(patch={})=>({domain:'.comix.li',path:'/',name:'cf_clearance',value:'test-only',
+  expires:new Date(Date.now()+60000),...patch})
+test('Comix verification survives an empty completion and restart without clearing other site state',async()=>{
+  const {source,state}=run(comic)
+  const jar=source.cookieStorageInterceptor
+  const req={url:comixHome+'title/example',method:'GET'}
+  jar.setCookie(clearance({name:'display',value:'dark'}))
+  await source.cloudflareBypassCompleted(req,[clearance()],{})
+  await source.cloudflareBypassCompleted(req,[],{})
+  const restarted=run(comic,{},state).source
+  const current=restarted.cookieStorageInterceptor.cookiesForUrl(req.url)
+  assert.deepEqual(Array.from(current,c=>c.name).sort(),['cf_clearance','display'])
+  const outside=restarted.cookieStorageInterceptor.cookiesForUrl('https://example.invalid/')
+  assert.equal(outside.length,0)
+  await restarted.cloudflareBypassCompleted(req,[clearance({expires:new Date(0)})],{})
+  assert.deepEqual(Array.from(restarted.cookieStorageInterceptor.cookies,c=>c.name),['display'])
+  assert.deepEqual(Array.from(run(comic,{},state).source.cookieStorageInterceptor.cookies,c=>c.name),['display'])
+})
+test('Comix settings open the real site, preserve cancellation and never expose cookie contents',async()=>{
+  const {source,state,registry,find}=run(comic)
+  const form=await source.getSettingsForm()
+  const web=find(form,'open_comix'),status=()=>find(form,'verification_state').value
+  assert.equal(web.type,'webViewRow')
+  assert.equal(web.request.url,comixHome)
+  assert.equal(web.request.method,'GET')
+  assert.equal(web.request.headers['user-agent'],'Test')
+  assert.equal(status(),'None')
+  const done=registry.get(web.onComplete)
+  await done([clearance({domain:'unrelated.invalid'}),clearance({name:'login',value:'example-login'})])
+  assert.equal(status(),'None')
+  assert.equal(source.cookieStorageInterceptor.cookies.length,0)
+  const issued=clearance()
+  await done([issued])
+  assert.equal(status(),'Saved')
+  assert.equal(source.cookieStorageInterceptor.cookies[0].expires.getTime(),issued.expires.getTime())
+  await registry.get(web.onCancel)()
+  await done([])
+  assert.equal(status(),'Saved')
+  assert.doesNotMatch(JSON.stringify(form.getSections()),/test-only|example-login/)
+  const next=run(comic,{},state)
+  await next.source.initialise()
+  const [,reqHook]=next.interceptors.find(([name])=>name==='cookie_store')
+  const req=await next.registry.get(reqHook)({url:comixHome+'images/covers/1.webp',method:'GET'})
+  assert.equal(req.cookies.cf_clearance,'test-only')
+  const nextForm=await next.source.getSettingsForm()
+  assert.equal(next.find(nextForm,'verification_state').value,'Saved')
+  await next.registry.get(next.find(nextForm,'forget_check').onSelect)()
+  assert.equal(next.find(nextForm,'verification_state').value,'None')
+  assert.equal(run(comic,{},state).source.cookieStorageInterceptor.cookies.length,0)
+})
+test('Comix session-only checks stay temporary, foreign and malformed replies are ignored',async()=>{
+  const {source,state,find}=run(comic)
+  const form=await source.getSettingsForm()
+  const status=()=>find(form,'verification_state').value
+  await source.cloudflareBypassCompleted({url:'https://comix.li.example.invalid/'},[clearance()],{})
+  await source.cloudflareBypassCompleted({url:comixHome},[clearance({expires:'invalid'})],{})
+  assert.equal(status(),'None')
+  await source.cloudflareBypassCompleted({url:comixHome},[clearance({expires:undefined})],{})
+  assert.equal(status(),'Session only')
+  assert.equal(run(comic,{},state).source.cookieStorageInterceptor.cookies.length,0)
+})
+test('Comix cover links are complete on Home, Search and the title page',async()=>{
+  const {source}=run(comic)
+  const samples=['/images/covers/one.webp','images/covers/two.webp','//cdn.example/three.webp','https://cdn.example/four.webp']
+  const expected=[comixHome+'images/covers/one.webp',comixHome+'images/covers/two.webp','https://cdn.example/three.webp','https://cdn.example/four.webp']
+  source.captureBrowse=async()=>({items:samples.map((large,i)=>({title:'Book '+i,url:'/title/a'+i+'-book',poster:{large}})),hasNextPage:false})
+  for(const result of [await source.getDiscoverSectionItems({id:'popular'}),await source.getDiscoverSectionItems({id:'latest'}),await source.getSearchResults({title:'Book'})]){
+    assert.deepEqual(Array.from(result.items,item=>item.imageUrl),expected)
+  }
+  const detail={hid:'a0',title:'Book 0',poster:{medium:samples[0]}}
+  source.fetchCheerio=async()=>()=>({first:()=>({text:()=>JSON.stringify({queries:{detail:{result:detail}}})})})
+  const info=await source.getMangaDetails('a0')
+  assert.equal(info.mangaInfo.thumbnailUrl,expected[0])
+  assert.equal(info.mangaInfo.primaryTitle,'Book 0')
+})
+test('Comix reports empty chapter responses, lets a reload recover and keeps the native challenge prompt',async()=>{
+  const {source}=run(comic)
+  source.captureChapters=async()=>[]
+  await assert.rejects(source.getChapters(series),/Open Comix/)
+  source.captureChapters=async()=>[ch(1,1,'Example')]
+  assert.equal((await source.getChapters(series)).length,1)
+  const req={url:comixHome+'title/abc',method:'GET'}
+  for(const key of ['cf-mitigated','Cf-Mitigated']) {
+    await assert.rejects(source.requestManager.interceptResponse(req,{status:403,headers:{[key]:'challenge'}},ab('')),
+      e=>e.type==='cloudflareError' && e.resolutionRequest.url===req.url)
+  }
+})
+test('a stalled chapter request releases the series without retrying in the background',async()=>{
+  let finish,attempts=0
+  const {source}=run(comic,{},new Map(),{sleep:seconds=>{
+    assert.equal(seconds,45)
+    return new Promise(resolve=>{finish=resolve})
+  }})
+  source.captureChapters=async()=>{attempts++;return new Promise(()=>{})}
+  const pending=source.getChapters(series)
+  const same=source.getChapters(series)
+  finish()
+  await Promise.all([assert.rejects(pending,/timed out/),assert.rejects(same,/timed out/)])
+  assert.equal(attempts,1)
+  source.captureChapters=async()=>[ch(1,1,'Example')]
+  assert.equal((await source.getChapters(series)).length,1)
 })

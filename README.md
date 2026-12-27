@@ -10,9 +10,19 @@ https://condufunder.github.io/Condu-Extensions
 
 ## Migrating
 
-Look for **Condu’s Extensions** with **Ranobes Reader 2.0.1** and **ComixTo Plus 2.0.0**. Paperback can keep showing the old repository headings until you remove those repository entries. The 0.8 repositories remain available separately. Keep your library, backups and downloads while confirming the new sources work. Refresh a title’s chapters and use Add Source to rematch it if needed. Existing source IDs are retained. The app may store preferences, downloads and reading progress separately by version or repository. Reading position inside a chapter can change with the reading format.
+Look for **Condu’s Extensions** with **Ranobes Reader 2.0.1** and **ComixTo Plus 2.0.1**. Paperback can keep showing the old repository headings until you remove those repository entries. The 0.8 repositories remain available separately. Keep your library, backups and downloads while confirming the new sources work. Refresh a title’s chapters and use Add Source to rematch it if needed. Existing source IDs are retained. The app may store preferences, downloads and reading progress separately by version or repository. Reading position inside a chapter can change with the reading format.
 
 ## ComixTo Plus
+
+### Website verification
+
+Open **ComixTo Plus → Website verification → Open Comix** in the source settings. Complete any check inside Paperback. Wait for the site to appear, tap **Done**, then reopen the series and refresh chapters. When Paperback presents a verification banner on a particular page, use it to complete that page’s check.
+
+The **Verification cookie** row reports what Paperback currently holds. **Saved** means a cookie with an expiry is present. **Session only** means this cookie can disappear when the extension restarts. **None** can be normal when the site has not requested verification. A saved cookie does not guarantee the site will accept it. The site controls when to ask again. If a check keeps looping, **Forget verification** removes the saved check from this extension. Use **Open Comix** again afterwards.
+
+Version 2.0.1 keeps an earlier verification when a WebView closes without a replacement. It uses Paperback’s existing cookie storage and the original expiry. The settings screen never displays the cookie value. The source also resolves relative cover links on Home, in Search and in title details. A stalled chapter request times out after 45 seconds and can be retried manually.
+
+### Translation groups
 
 Open a series or refresh its chapters. In the extension settings, open **Series Preferences**, select the title, then choose up to three groups. Refresh chapters after changes. The list remembers 24 recent series. Opening a title again restores access to its saved rule.
 
