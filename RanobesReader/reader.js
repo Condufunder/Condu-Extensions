@@ -23,6 +23,41 @@ function style() {
   return styleFor(option('theme'),option('face'),option('size'),option('leading'),stored('bg',''),stored('fg',''))
 }
 const imageMode = () => option('mode') === 'images'
+// Paperback selects its reader from the title before it asks for the chapter.
+// A preference can change between these calls, or in another process. Scope
+// both cache keys to the chosen format, retaining old untagged library keys.
+const typeFor = mode => mode === 'images' ? 'comic' : 'novel'
+const formatLabel = mode => mode === 'images' ? 'Images' : 'Text'
+const typedId = (id,mode) => 'rn-'+mode+'/'+id.replace(/^\//,'')
+function untag(id) {
+  const prefix = /^rn-(text|images)\/(.+)$/.exec(id)
+  if (!prefix) return {path:id}
+  const key = prefix[2]
+  const path = key===example || /^rn-pos-\d+-\d+$/.test(key) ? key : '/'+key
+  return {path,mode:prefix[1]}
+}
+function savedMode(manga) {
+  const type = manga.mangaInfo?.contentType
+  if (type === 'comic') return 'images'
+  if (type === 'novel') return 'text'
+  return undefined
+}
+function searchItem(row,mode=option('mode')) {
+  return {...row,mangaId:typedId(row.mangaId,mode),
+    subtitle:[formatLabel(mode),row.subtitle].filter(Boolean).join(' · ')}
+}
+function makeTitle(id,info) {
+  const {mode,path}=untag(id)
+  const selected = mode || option('mode')
+  const alternatives = mode ? [mode==='text'?'images':'text'] : ['text','images']
+  const relation = {type:'relation',id:'formats',title:'Reading format',items:alternatives.map(other=>({
+    id:typedId(path,other),title:'Open as '+formatLabel(other),imageUrl:info.thumbnailUrl,
+    subtitle:info.primaryTitle
+  }))}
+  return {mangaId:id,mangaInfo:{...info,contentType:typeFor(selected),
+    additionalInfo:{...info.additionalInfo,'Reading format':formatLabel(selected)},
+    extras:[relation,...(info.extras||[])]}}
+}
 const originalSettings = base.getSettingsForm.bind(base)
 base.getSettingsForm = async () => {
   const original = await originalSettings()
@@ -30,7 +65,7 @@ base.getSettingsForm = async () => {
     const select = key => page.choice(key, options[key][0], Object.entries(options[key][2]),
       () => option(key), value => {
         save(key,value)
-        if (key === 'browse') Application.invalidateDiscoverSections?.()
+        if (key === 'browse' || key === 'mode') Application.invalidateDiscoverSections?.()
       })
     const color = (key,title,fallback) =>
       page.input(key,title,stored(key,fallback),v => save(key,clean(v)))
@@ -42,7 +77,7 @@ base.getSettingsForm = async () => {
     if (!imageMode()) rows.push(page.toggle('styled','Apply style to text',stored('styled',true),v => save('styled',!!v)))
     return [
       section('format','Reader',[select('mode')],
-        'Text uses Paperback’s novel reader. Images renders pages on this device. Reopen the title and a fresh chapter after switching formats.'),
+        'Choose the format for Search and Discover. Saved entries keep their reader. To switch, search again and open the result marked Text or Images.'),
       section('appearance','Appearance',rows,
         'Both formats share the same colors. Use six hex digits for each custom color. Paperback may override text styles. Images fixes the palette and layout.'),
       section('discover','Discovery',[select('browse')],'Choose the first list and the default order for an empty search.'),
@@ -62,11 +97,11 @@ const standardSections = base.getDiscoverSections.bind(base)
 const standardItems = base.getDiscoverSectionItems.bind(base)
 const standardSearch = base.getSearchResults.bind(base)
 const standardSorts = base.getSortingOptions.bind(base)
-const preview = () => ({mangaId:example,title:'Reader Preview',imageUrl:media+'icon.png',
+const preview = () => searchItem({mangaId:example,title:'Reader Preview',imageUrl:media+'icon.png',
   subtitle:'The Last Lantern',contentRating:'SAFE'})
 function fixItem(item) {
   const id = localPath(item.mangaId,'novel')
-  return id ? {...item,mangaId:id} : null
+  return id ? searchItem({...item,mangaId:id}) : null
 }
 function fixList(result) {
   return { ...result, items:result.items.map(fixItem).filter(Boolean) }
@@ -89,7 +124,8 @@ async function listing(order,query,metadata) {
     if (!more || ((order!=='latest' || chronological) && rows.length)) break
   }
   if (order==='latest' && filtered) rows.sort((a,b)=>b.seconds-a.seconds)
-  const items = rows.map(({item:{image,...item}})=>({...item,imageUrl:image}))
+  const mode = option('mode')
+  const items = rows.map(({item:{image,...item}})=>searchItem({...item,imageUrl:image},mode))
   return {items,metadata:more && rows.length ? {route,page,seen:Array.from(seen)} : undefined}
 }
 base.getDiscoverSections = async () => {
@@ -112,8 +148,9 @@ base.getSearchResults = async (query, metadata, sort) => {
   if (/^reader preview$/i.test(title)) return {items:[preview()]}
   const direct = localPath(title,'novel')
   if (direct) {
-    const {mangaInfo:info} = await base.getMangaDetails(direct)
-    return {items:[{mangaId:direct,title:info.primaryTitle,imageUrl:info.thumbnailUrl,contentRating:info.contentRating}]}
+    const mode = option('mode')
+    const {mangaInfo:info} = await base.getMangaDetails(typedId(direct,mode))
+    return {items:[searchItem({mangaId:direct,title:info.primaryTitle,imageUrl:info.thumbnailUrl,contentRating:info.contentRating},mode)]}
   }
   if (sort?.id === 'latest' || sort?.id === 'views_desc')
     return listing(sort.id==='latest'?'latest':'popular',{...query,title},metadata)
@@ -122,12 +159,12 @@ base.getSearchResults = async (query, metadata, sort) => {
   return fixList(await standardSearch({...query,title},metadata,sort))
 }
 base.getMangaDetails = async id => {
-  const contentType = imageMode() ? 'comic' : 'novel'
-  if (id===example) return {mangaId:id,mangaInfo:{
+  const {path:raw} = untag(id)
+  if (raw===example) return makeTitle(id,{
     primaryTitle:'Reader Preview',secondaryTitles:[],thumbnailUrl:media+'icon.png',
     synopsis:'Try the selected format and colors on a short original chapter.',
-    author:'Condufunder',status:'Completed',contentRating:'SAFE',contentType}}
-  const path = mustPath(id,'novel')
+    author:'Condufunder',status:'Completed',contentRating:'SAFE'})
+  const path = mustPath(raw,'novel')
   const $ = tools.load(await tools.fetchHtml(origin+path))
   const wrap = $('.r-desription .cont-text, .r-description .cont-text').first()
   const full = wrap.find('.moreless__full').first()
@@ -137,17 +174,19 @@ base.getMangaDetails = async id => {
   copy.find('p, div').each((_,el)=>{$(el).append(' ')})
   const result = tools.details($,origin+path)
   const info = result.mangaInfo
-  info.contentType = contentType
   info.synopsis = clean(copy.text()) || info.synopsis
   info.author ||= clean($('h1.title a').first().text()) || undefined
   info.shareUrl = origin+path
-  return {mangaId:id,mangaInfo:info}
+  return makeTitle(id,info)
 }
 
 base.getChapters = async manga => {
-  const rows = manga.mangaId===example ? [{id:example,name:'The Last Lantern',chapNum:1,sortingIndex:1}] :
-    await index.getChapters(manga.mangaId)
-  return rows.map(row=>({chapterId:row.id,sourceManga:manga,langCode:'en',chapNum:row.chapNum,
+  const {path,mode} = untag(manga.mangaId)
+  const contentType = typeFor(mode || savedMode(manga) || option('mode'))
+  const sourceManga = {...manga,mangaInfo:{...manga.mangaInfo,contentType}}
+  const rows = path===example ? [{id:example,name:'The Last Lantern',chapNum:1,sortingIndex:1}] :
+    await index.getChapters(path)
+  return rows.map(row=>({chapterId:mode ? typedId(row.id,mode) : row.id,sourceManga,langCode:'en',chapNum:row.chapNum,
     volume:0,title:row.name || undefined,sortingIndex:row.sortingIndex,publishDate:row.time}))
 }
 
@@ -211,14 +250,18 @@ function imagePages(paragraphs) {
 }
 base.getChapterDetails = async chapter => {
   const mangaId = chapter.sourceManga.mangaId, id = chapter.chapterId
+  const title = untag(mangaId), part = untag(id)
+  if (title.mode !== part.mode) throw Error('Chapter format changed. Refresh chapters or reopen the matching Search result.')
+  // For an already opened title, the reader chosen by the app takes priority.
+  const mode = savedMode(chapter.sourceManga) || title.mode || option('mode')
   let $, heading, paragraphs
-  if (mangaId===example && id===example) paragraphs = sampleText
+  if (title.path===example && part.path===example) paragraphs = sampleText
   else {
-    const number = mustPath(mangaId,'novel').match(/^\/novels\/(\d+)-/)[1]
-    const match = /^rn-pos-(\d+)-(\d+)$/.exec(id)
+    const number = mustPath(title.path,'novel').match(/^\/novels\/(\d+)-/)[1]
+    const match = /^rn-pos-(\d+)-(\d+)$/.exec(part.path)
     if (match && match[1]!==number) throw Error('That entry belongs to another novel.')
     const row = match ? await index.resolvePosition(number,+match[2]) : null
-    const path = mustPath(row ? row.id : id,'chapter')
+    const path = mustPath(row ? row.id : part.path,'chapter')
     if (!path.includes('-'+number+'/')) throw Error('Refresh chapters to update this novel’s links.')
     $ = tools.load(await tools.fetchHtml(origin+path))
     paragraphs = paragraphsFrom($)
@@ -227,7 +270,7 @@ base.getChapterDetails = async chapter => {
       paragraphs.unshift(heading)
     }
   }
-  if (imageMode()) return {id,mangaId,pages:imagePages(paragraphs)}
+  if (mode==='images') return {id,mangaId,type:'images',pages:imagePages(paragraphs)}
   return {id,mangaId,type:'html',html:textPage($,paragraphs,heading)}
 }
 return { RanobesReader:base }
