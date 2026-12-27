@@ -2,7 +2,8 @@
 // The stock 0.9 source handles browsing, site requests and reading. The Plus
 // layer handles Paperback IDs, translation selection and local settings.
 const namespace = 'comixtoplus.v1.'
-const defaults = { one:true, dedupe:true, bridge:true, follow:true, order:'', filter:'off', names:'' }
+const defaults = { one:true, dedupe:true, bridge:true, follow:true, order:'', filter:'off', names:'',
+  showAliases:true, translateCard:false }
 const option = key => stored(key, defaults[key])
 const comixHome = 'https://comix.li/'
 const cookieJar = base.cookieStorageInterceptor
@@ -82,8 +83,29 @@ function patchRule(id, apply) {
   const rule = ruleFor(id)
   apply(rule)
   const rows = stored('rules', []).filter(r => r.id !== id)
-  if (rule.all || rule.picks.some(Boolean)) rows.push(rule)
+  if (rule.all || rule.preferred || rule.picks.some(Boolean)) rows.push(rule)
   save('rules', rows)
+}
+const preferredTitle = (id,title) => ruleFor(id).preferred || title
+function setPreferred(id,value) {
+  const title=String(value||'').trim().replace(/\s+/g,' ')
+  patchRule(id,rule=>{ rule.preferred=title })
+  Application.invalidateDiscoverSections?.()
+}
+function rememberSeries(id,fields) {
+  try {
+    const list=recent()
+    const next={...list.find(r=>r.id===id),...fields,id}
+    save('recent',[next,...list.filter(r=>r.id!==id)].slice(0,24))
+  } catch { /* unavailable local state must not stop reading */ }
+}
+function seriesTitle(page,id,series,rule) {
+  const labels=distinctNames(series?.title,[aboutRecord(id)?.english?.title,series?.aliases,rule.preferred])
+  const choices=[['','Comix default'],...labels.map(t=>[t,t])]
+  return section('displayTitle','Display name',[
+    page.choice('preferred','Preferred Title',choices,()=>ruleFor(id).preferred||'',v=>setPreferred(id,v)),
+    page.input('customTitle','Custom title',rule.preferred||'',v=>setPreferred(id,v))
+  ],'Choose an alternate title or type your own. Clear the field to restore the Comix name. Reopen the series to refresh it.')
 }
 
 function seriesPage(id) {
@@ -93,6 +115,8 @@ function seriesPage(id) {
     const labels = new Set([...(series?.groups || []), ...rule.picks.filter(Boolean)])
     const choices = [['','Automatic'], ...Array.from(labels).sort().map(name => [name,name])]
     return [
+      seriesTitle(page,id,series,rule),
+      ...seriesTranslation(page,id),
       section('teams','Group priority',['First choice','Second choice','Third choice'].map((title, i) =>
         page.choice('team_' + i, title, choices, () => ruleFor(id).picks[i],
           value => patchRule(id, r => { r.picks[i] = value }))),
@@ -108,9 +132,9 @@ function seriesPage(id) {
 function seriesList(page) {
   const rows = recent()
   return [section('recent','Recent series',rows.length ?
-    rows.map(({id,title}, i) => page.link('series_' + i,title || id,seriesPage(id))) :
+    rows.map(({id,title}, i) => page.link('series_' + i,preferredTitle(id,title || id),seriesPage(id))) :
     [item('labelRow','empty','Open a title first',{isSelectable:false})],
-    'Refresh the chapter list of a title to see it here. Your saved choices survive the recent list rotating.')]
+    'Open a series for title and translation choices. Refresh its chapters to list groups. Your title and group choices stay saved.')]
 }
 
 function settings(page,userAgent) {
@@ -120,6 +144,7 @@ function settings(page,userAgent) {
   })
   return [
     verificationSettings(page,userAgent),
+    translationSection(page),
     section('versions','Chapter Versions',[
       toggle('one','One Version Only'), toggle('dedupe','Remove Duplicate Chapters'),
       toggle('bridge','Match Missing Volumes')
@@ -158,23 +183,71 @@ function mapSlugs(result) {
       known.set(hid,slug)
     }
     row.mangaId = hid
+    row.title = preferredTitle(hid,row.title)
   }
   try { save('slugs', Array.from(known).slice(-600)) } catch {}
   return result
 }
-for (const method of ['getSearchResults','getDiscoverSectionItems']) {
-  const run = base[method].bind(base)
-  base[method] = async (...args) => mapSlugs(await run(...args))
+// The public /browse page has its own query format. It ignores keyword
+// and order[...] and falls back to latest chapters. Use the page's q and
+// sort parameters for both discovery and search.
+const shelves = [
+  {id:'popular',title:'Popular',subtitle:'Most viewed in the last 30 days',order:'views_30d'},
+  {id:'new',title:'Recently Added',order:'created_at'},
+  {id:'latest',title:'Latest Updates',order:'chapter_updated_at'}
+]
+async function browsePage(order,metadata,query,section) {
+  const q=String(query?.title||'').trim()
+  const params=q ? ['q='+encodeURIComponent(q).replace(/%20/g,'+')] : []
+  params.push('sort='+encodeURIComponent(order+':desc'))
+  const limits=query?.metadata?.searchMeta
+  if (limits) {
+    base.addChapterLengthParam(params,'min_chap','Minimum Chapter Length',String(limits.minChap??''))
+    base.addChapterLengthParam(params,'max_chap','Maximum Chapter Length',String(limits.maxChap??''))
+    if (Number(limits.maxChap)>0 && Number(limits.minChap)>Number(limits.maxChap))
+      throw Error('Minimum chapters must be less than or equal to maximum chapters.')
+  }
+  const key=params.join('&')
+  const page=Number.isSafeInteger(metadata?.page) && metadata.page>0 &&
+    (!metadata.key || metadata.key===key) ? metadata.page : 1
+  const url=comixHome+'browse?'+key+(page>1?'&page='+page:'')
+  const {mangas,hasNextPage}=await base.fetchBrowse(url)
+  const type=section?.type===0?'featuredCarouselItem':'simpleCarouselItem'
+  const items=section ? mangas.map(m=>({...m,type})) : mangas
+  return mapSlugs({items,metadata:hasNextPage && items.length ? {page:page+1,key} : undefined})
+}
+base.getDiscoverSections=async()=>shelves.map(({order,...s})=>({...s,type:1}))
+base.getDiscoverSectionItems=async(section,metadata)=>{
+  const shelf=shelves.find(s=>s.id===section.id)
+  return shelf ? browsePage(shelf.order,metadata,null,section) : {items:[]}
+}
+base.getSortingOptions=async()=>[{id:'relevance',label:'Best Match'},
+  ...shelves.map(s=>({id:s.id,label:s.title}))]
+base.getSearchResults=async(query,metadata,sort)=>{
+  const q=String(query?.title||'').trim()
+  const direct=/^https?:\/\/(?:www\.)?comix\.(?:li|ws|st|to)\/title\/([^\/?#]+)/i.exec(q)
+  if (direct) {
+    const slug=plainId(direct[1])
+    const id=mapSlugs({items:[{mangaId:slug}]}).items[0].mangaId
+    const {mangaInfo:info}=await base.getMangaDetails(id)
+    return {items:[{mangaId:id,title:info.primaryTitle,imageUrl:info.thumbnailUrl,contentRating:info.contentRating}]}
+  }
+  const selected=shelves.find(s=>s.id===sort?.id)
+  return browsePage(selected?.order || (q?'relevance':'views_30d'),metadata,query)
 }
 base.mangaUrl = id => stock.url(new Map(stored('slugs', [])).get(id) || plainId(id))
 base.getSettingsForm = async () => {
   const userAgent = await Application.getDefaultUserAgent()
   return new SettingsPage('ComixTo Plus', page => settings(page,userAgent))
 }
+const findDetail = base.findDetailManga.bind(base)
+base.findDetailManga = queries => normalizeDetail(findDetail(queries))
 base.getMangaDetails = async id => {
+  if (String(id).startsWith(previewPrefix)) return translatedView(id)
   const result = await stock.manga(plainId(id))
-  result.mangaId = id
-  return result
+  const original=result.mangaInfo
+  rememberSeries(id,{title:original.primaryTitle,aliases:original.secondaryTitles})
+  return { ...result, mangaId:id, mangaInfo:withAbout(id,original) }
 }
 
 const chapterMaps = new Map(), loading = new Map()
@@ -211,13 +284,13 @@ async function loadReleases(manga) {
 }
 
 base.getChapters = async manga => {
+  if (String(manga.mangaId).startsWith(previewPrefix)) return []
   const id = plainId(manga.mangaId)
   const entries = await loadReleases(manga)
   const rows = Array.from(entries.values(), entry => entry.row)
   const groups = new Map(rows.map(r => [normalized(r.group),groupName(r.group)]))
-  const next = { id, title:manga.mangaInfo?.primaryTitle || recent().find(r => r.id === id)?.title || id,
-    groups:Array.from(groups.values()).sort() }
-  try { save('recent',[next,...recent().filter(r => r.id !== id)].slice(0,24)) } catch {}
+  const title=recent().find(r=>r.id===id)?.title || manga.mangaInfo?.primaryTitle || id
+  rememberSeries(id,{title,groups:Array.from(groups.values()).sort()})
   const filter = option('filter')
   const listed = new Set(names(option('names')).map(normalized))
   const active = !listed.size || filter === 'off' ? rows :
