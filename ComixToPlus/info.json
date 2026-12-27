@@ -1,0 +1,29 @@
+{
+  "name": "ComixTo Plus",
+  "description": "One version per chapter with ranked translation groups and automatic fallback.",
+  "version": "2.0.0",
+  "icon": "icon.png",
+  "language": "en",
+  "contentRating": "MATURE",
+  "capabilities": [
+    1,
+    16,
+    4,
+    64,
+    32
+  ],
+  "badges": [
+    {
+      "label": "Groups",
+      "backgroundColor": "#136996",
+      "textColor": "#FFFFFF"
+    }
+  ],
+  "developers": [
+    {
+      "name": "Condufunder",
+      "github": "https://github.com/Condufunder"
+    }
+  ],
+  "id": "ComixToPlus"
+}
