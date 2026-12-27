@@ -254,14 +254,14 @@ test('Latest Updates, Most Popular, title search, direct URL and local preview',
   const routes={'/updates/':update+update,'/f/sort=news_read/order=desc/':card(1)+card(3),
     '/f/l.title=Book/':card(1)+card(3),[title]:'<h1 class="title">Test</h1>'}
   const {source,select,calls}=run(novel,routes)
-  assert.equal((await source.getSearchResults({title:'Reader Preview'})).items[0].mangaId,'reader-preview')
+  assert.equal((await source.getSearchResults({title:'Reader Preview'})).items[0].mangaId,'rn-text/reader-preview')
   assert.equal(calls.length,0)
   assert.equal((await source.getDiscoverSections())[0].title,'Latest Updates')
   const latest=await source.getSearchResults({title:''})
   assert.equal(latest.items.length,1)
-  assert.equal(latest.items[0].mangaId,title)
+  assert.equal(latest.items[0].mangaId,'rn-text'+title)
   const popular=await source.getDiscoverSectionItems({id:'popular'})
-  assert.equal(popular.items[0].subtitle,'19,000 views')
+  assert.equal(popular.items[0].subtitle,'Text · 19,000 views')
   assert.equal(popular.items[0].type,'prominentCarouselItem')
   const form=await source.getSettingsForm()
   await select(form,'browse','Most Popular')
@@ -269,5 +269,123 @@ test('Latest Updates, Most Popular, title search, direct URL and local preview',
   const byTime=await source.getSearchResults({title:'Book'},undefined,{id:'latest'})
   assert.equal(byTime.items[0].title,'Book 3')
   assert.equal((await source.getSearchResults({title:'Book'})).items[0].title,'Book 1')
-  assert.equal((await source.getSearchResults({title:origin+title})).items[0].mangaId,title)
+  assert.equal((await source.getSearchResults({title:origin+title})).items[0].mangaId,'rn-text'+title)
+})
+
+test('saved comic metadata cannot receive HTML, even on a fresh Text install',async()=>{
+  const {source}=run(novel)
+  const cached={mangaId:'reader-preview',mangaInfo:{primaryTitle:'Preview',contentType:'comic'}}
+  const [chapter]=await source.getChapters(cached)
+  const rendered=await source.getChapterDetails(chapter)
+  assert.equal(rendered.type,'images')
+  assert.ok(rendered.pages.length)
+  assert.equal(rendered.html,undefined)
+  assert.equal(rendered.id,'reader-preview')
+  assert.equal(rendered.mangaId,'reader-preview')
+})
+
+test('a saved novel still loads HTML after changing the default to Images',async()=>{
+  const {source,select}=run(novel)
+  const cached={mangaId:'reader-preview',mangaInfo:{primaryTitle:'Preview',contentType:'novel'}}
+  const [chapter]=await source.getChapters(cached)
+  await select(await source.getSettingsForm(),'mode','Images')
+  const rendered=await source.getChapterDetails(chapter)
+  assert.equal(rendered.type,'html')
+  assert.equal(rendered.pages,undefined)
+})
+
+test('Text and Images have distinct stable title and chapter IDs across restarts and format changes',async()=>{
+  const routes={
+    [title]:'<h1 class="title">Cultivation Online</h1>',
+    [path(1)]:payload({book_id:101,chapters:[entry(1)],pages_count:1,count_all:1}),
+    [head+'100001.html']:article,
+    '/f/l.title=Cultivation+Online/':'<article class="block story shortstory"><figure class="cover"><img src="/uploads/test.jpg"></figure><h2 class="title"><a href="'+title+'">Cultivation Online</a></h2></article>'
+  }
+  const {source,select,state}=run(novel,routes)
+  const lookup = async reader => (await reader.getSearchResults({title:'Cultivation Online'})).items[0]
+  const text=await lookup(source)
+  assert.notEqual(text.mangaId,title)
+  assert.match(text.subtitle,/Text/)
+  const textBook=await source.getMangaDetails(text.mangaId)
+  assert.equal(textBook.mangaInfo.contentType,'novel')
+  const stripped={mangaId:text.mangaId,mangaInfo:{primaryTitle:'Cultivation Online'}}
+  const [textChapter]=await source.getChapters(stripped)
+  assert.equal(textChapter.sourceManga.mangaInfo.contentType,'novel')
+  assert.equal(stripped.mangaInfo.contentType,undefined)
+  await select(await source.getSettingsForm(),'mode','Images')
+  const {source:reloaded,select:selectAgain}=run(novel,routes,state)
+  const image=await lookup(reloaded)
+  assert.notEqual(image.mangaId,text.mangaId)
+  assert.match(image.subtitle,/Images/)
+  assert.equal(textBook.mangaInfo.extras[0].items[0].id,image.mangaId)
+  const imgBook=await reloaded.getMangaDetails(image.mangaId)
+  assert.equal(imgBook.mangaInfo.contentType,'comic')
+  assert.equal(imgBook.mangaInfo.extras[0].items[0].id,text.mangaId)
+  assert.equal((await reloaded.getMangaDetails(text.mangaId)).mangaInfo.contentType,'novel')
+  const [imageChapter]=await reloaded.getChapters(imgBook)
+  assert.notEqual(imageChapter.chapterId,textChapter.chapterId)
+  const out=await reloaded.getChapterDetails({...textChapter,sourceManga:stripped})
+  assert.equal(out.type,'html')
+  assert.equal(out.id,textChapter.chapterId)
+  assert.equal(out.mangaId,text.mangaId)
+  assert.ok(out.html.includes('Hello &amp;'))
+  await selectAgain(await reloaded.getSettingsForm(),'mode','Text')
+  const png=await reloaded.getChapterDetails(imageChapter)
+  assert.equal(png.type,'images')
+  assert.equal(png.id,imageChapter.chapterId)
+  assert.equal(png.mangaId,image.mangaId)
+  assert.ok(png.pages.length)
+  assert.equal((await lookup(reloaded)).mangaId,text.mangaId)
+  await assert.rejects(reloaded.getChapterDetails({...imageChapter,sourceManga:textBook}),/format/i)
+})
+
+test('long-book chapter 1 keeps its selected format across a settings change and a cold launch',async()=>{
+  const routes={[title]:'<h1 class="title">Cultivation Online</h1>',[head+'100001.html']:article}
+  for (const [page,start,size] of [[1,2787,13],[2,2774,25],[112,24,24]]) {
+    routes[path(page)] = payload({book_id:101,cstart:page,chapters:Array.from({length:size},(_,i)=>entry(start-i)),count_all:2787,pages_count:112})
+  }
+  const {source,select,state}=run(novel,routes)
+  const fromSearch=async s=>(await s.getSearchResults({title:origin+title})).items[0].mangaId
+  const textId=await fromSearch(source)
+  const manga=await source.getMangaDetails(textId)
+  const rows=await source.getChapters(manga)
+  assert.equal(rows.length,2787)
+  assert.equal(rows.at(-1).chapNum,1)
+  assert.equal(rows.at(-1).chapterId,'rn-text/rn-pos-101-1')
+  assert.equal(rows.at(-1).sourceManga.mangaInfo.contentType,'novel')
+  await select(await source.getSettingsForm(),'mode','Images')
+  const cold=run(novel,routes,state)
+  const detail=await cold.source.getChapterDetails(JSON.parse(JSON.stringify(rows.at(-1))))
+  assert.equal(detail.type,'html')
+  assert.equal(detail.mangaId,textId)
+  assert.match(detail.html,/Test 1<\/h3>/)
+  assert.equal(cold.calls.at(-1),head+'100001.html')
+  const id=await fromSearch(cold.source)
+  const images=await cold.source.getChapters(await cold.source.getMangaDetails(id))
+  assert.equal(images.at(-1).chapterId,'rn-images/rn-pos-101-1')
+  assert.equal(images.at(-1).sourceManga.mangaInfo.contentType,'comic')
+  assert.equal((await cold.source.getChapterDetails(images.at(-1))).type,'images')
+  const legacy={sourceManga:{mangaId:title,mangaInfo:{contentType:'comic'}},chapterId:'rn-pos-101-1'}
+  await cold.select(await cold.source.getSettingsForm(),'mode','Text')
+  const oldResult=await cold.source.getChapterDetails(legacy)
+  assert.equal(oldResult.type,'images')
+  assert.equal(oldResult.id,legacy.chapterId)
+  assert.equal(oldResult.mangaId,title)
+})
+
+test('all preview and discovery paths use the same format and can reopen the alternate reader',async()=>{
+  const {source,select}=run(novel)
+  const inSearch=async()=> (await source.getSearchResults({title:'Reader Preview'})).items[0]
+  const discover=async()=> (await source.getDiscoverSectionItems({id:'sample'})).items[0]
+  const text=await inSearch()
+  assert.equal((await discover()).mangaId,text.mangaId)
+  const book=await source.getMangaDetails(text.mangaId)
+  const link=book.mangaInfo.extras[0].items[0]
+  const other=await source.getMangaDetails(link.id)
+  const [chapter]=await source.getChapters(other)
+  assert.equal((await source.getChapterDetails(chapter)).type,'images')
+  await select(await source.getSettingsForm(),'mode','Images')
+  assert.equal((await inSearch()).mangaId,link.id)
+  assert.equal((await discover()).mangaId,link.id)
+  assert.equal((await source.getMangaDetails('reader-preview')).mangaInfo.extras[0].items.length,2)
 })

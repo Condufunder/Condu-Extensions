@@ -10,7 +10,7 @@ https://condufunder.github.io/Condu-Extensions
 
 ## Migrating
 
-Look for **Condu’s Extensions** and version **2.0.0**. Paperback can keep showing the old repository headings until you remove those repository entries. The 0.8 repositories remain available separately. Keep your library, backups and downloads while confirming the new sources work. Refresh a title’s chapters and use Add Source to rematch it if needed. Existing source IDs are retained. The app may store preferences, downloads and reading progress separately by version or repository. Reading position inside a chapter can change with the reading format.
+Look for **Condu’s Extensions** with **Ranobes Reader 2.0.1** and **ComixTo Plus 2.0.0**. Paperback can keep showing the old repository headings until you remove those repository entries. The 0.8 repositories remain available separately. Keep your library, backups and downloads while confirming the new sources work. Refresh a title’s chapters and use Add Source to rematch it if needed. Existing source IDs are retained. The app may store preferences, downloads and reading progress separately by version or repository. Reading position inside a chapter can change with the reading format.
 
 ## ComixTo Plus
 
@@ -25,7 +25,17 @@ Open a series or refresh its chapters. In the extension settings, open **Series 
 
 ## Ranobes Reader
 
-Search for **Reader Preview** or open **Try the reader** to test an original sample. The settings apply to newly opened chapters. Reopen the title and try an uncached chapter after switching formats. A previously downloaded chapter can retain the old format.
+### When Paperback opens text in the comic reader
+
+1. Update **Ranobes Reader** under **Condu’s Extensions**. In its settings choose **Reading format → Text**.
+2. Close the existing reader, search for the book again in Ranobes Reader, and open the result with **Text** in the subtitle. An older entry in History or the library might still use the comic reader.
+3. Check the chapter and reading position before saving the new entry. Keep existing entries and downloads until you are happy with the new one.
+
+Starting in 2.0.1, each format gets separate title and chapter IDs. Changing the default affects new Search and Discover results. Previously saved entries can still use their original reader. The title page also links to the other format on builds that display related titles. Paperback may track progress and downloads separately for each format.
+
+### Reader controls
+
+Search for **Reader Preview** or open **Try the reader** to test an original sample. Appearance settings apply to newly opened chapters. Previously downloaded chapters may retain the old appearance.
 
 - **Text** is the default. It returns XHTML to the native novel reader with emphasis, paragraph formatting and optional colors. Disable **Apply style to text** to use Paperback’s styling. Some app themes can override supplied CSS.
 - **Images** produces PNG pages on the device. This gives the two background and text colors fixed pixel values. It trades selectable text for predictable layout and uses more storage. It needs access to the static template on GitHub Pages while first loading pages.

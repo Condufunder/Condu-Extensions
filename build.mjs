@@ -10,18 +10,18 @@ const write = (file,data) => writeFileSync(file,data)
 const json = obj => JSON.stringify(obj,null,2)+'\n'
 const repo = 'https://condufunder.github.io/Condu-Extensions'
 const name = 'Condu’s Extensions'
-const version = '2.0.0'
+const comicVersion = '2.0.0', readerVersion = '2.0.1'
 const author = {name:'Condufunder',github:'https://github.com/Condufunder'}
 const sources = [
   {name:'ComixTo Plus',description:'One version per chapter with ranked translation groups and automatic fallback.',
-   version,icon:'icon.png',language:'en',contentRating:'MATURE',capabilities:[1,16,4,64,32],
+   version:comicVersion,icon:'icon.png',language:'en',contentRating:'MATURE',capabilities:[1,16,4,64,32],
    badges:[{label:'Groups',backgroundColor:'#136996',textColor:'#FFFFFF'}],developers:[author],id:'ComixToPlus'},
   {name:'Ranobes Reader',description:'Light novels in native text or image pages with shared themes and custom colors.',
-   version,icon:'icon.png',language:'en',contentRating:'ADULT',capabilities:[1,16,4,64,32],
+   version:readerVersion,icon:'icon.png',language:'en',contentRating:'ADULT',capabilities:[1,16,4,64,32],
    badges:[{label:'Novel',backgroundColor:'#34745B',textColor:'#FFFFFF'}],developers:[author],id:'RanobesReader'}
 ]
 const manifest = {
-  buildTime:'2026-12-27T17:31:00.000Z',
+  buildTime:'2026-12-27T17:47:00.000Z',
   builtWith:{toolchain:'1.0.0-alpha.95',types:'1.0.0-alpha.95'},
   repository:{name,description:'Comics and light novels for Paperback 0.9.'},sources
 }
@@ -50,13 +50,13 @@ function once(str,pattern,value) {
   return str.slice(0,index)+value+str.slice(index+pattern.length)
 }
 const forms = read('forms.js')
-const banner = '// Condufunder | Paperback 0.9 | '+version+' | adapted 2026-12-27 | GPL-3.0-only\n'
+const banner = version => '// Condufunder | Paperback 0.9 | '+version+' | adapted 2026-12-27 | GPL-3.0-only\n'
 const comment = text => '/*\n'+text.replaceAll('*/','* /')+'\n*/\n'
 // Extend only the fields returned to the reader. Retain stock network behavior.
 const comix = once(comic,'version:l,volume:0,chapNum:a.number,publishDate:this.parseRelativeDate(a.createdAtFormatted??``),langCode:`🇬🇧`',
  'version:l,plusId:String(a.id),plusTitle:a.name,plusGroup:a.group?.name?.trim()||(a.isOfficial?"Official":""),volume:a.volume||void 0,chapNum:a.number,publishDate:this.parseRelativeDate(a.createdAtFormatted??``),langCode:a.language||"en"')
 const c = [
-  banner+'// Comix by Nicartjay and keiyoushi, with Plus chapter selection and settings.',
+  banner(comicVersion)+'// Comix by Nicartjay and keiyoushi, with Plus chapter selection and settings.',
   comment(read('ComixToPlus/NOTICE.txt')),comix,
   'source=(function(base){\n"use strict";',forms,
   read('ComixToPlus/chapters.mjs').replace(/^export function /gm,'function '),
@@ -72,7 +72,7 @@ const end=legacy.indexOf('// SPDX-License-Identifier:',legacy.indexOf('const the
 if(start<0||end<start) throw Error('Missing font or renderer block')
 const renderer=legacy.slice(start,end).replace('const VERSION="1.1.1"','')
 const r = [
-  banner+'// Ranobes by Inkdex / Popmango. Extended reader by Condufunder.',
+  banner(readerVersion)+'// Ranobes by Inkdex / Popmango. Extended reader by Condufunder.',
   comment(read('RanobesReader/NOTICES.txt')),rn,
   'source=(function(base,tools){\n"use strict";\nconst REPOSITORY='+JSON.stringify(repo),forms,
   renderer,read('RanobesReader/catalog.js'),read('RanobesReader/reader.js'),
@@ -83,8 +83,8 @@ for (const [idx,src] of [c,r].entries()) {
   new Script(src,{filename})
   write(filename,src+'\n')
   write(info.id+'/info.json',json(info))
-  console.log(info.name,version,Buffer.byteLength(src),'bytes')
+  console.log(info.name,info.version,Buffer.byteLength(src),'bytes')
 }
 write('versioning.json',json(manifest))
 const link='paperback://addRepo?displayName='+encodeURIComponent(name)+'&amp;url='+repo
-write('index.html',read('install.html').replaceAll('@@LINK@@',link).replaceAll('@@SITE@@',repo).replaceAll('@@NAME@@',name).replaceAll('@@VERSION@@',version))
+write('index.html',read('install.html').replaceAll('@@LINK@@',link).replaceAll('@@SITE@@',repo).replaceAll('@@NAME@@',name).replaceAll('@@COMIC@@',comicVersion).replaceAll('@@READER@@',readerVersion))
