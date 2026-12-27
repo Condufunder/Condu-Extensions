@@ -1,4 +1,4 @@
-// Condufunder | Paperback 0.9 | 2.1.0 | adapted 2026-12-27 | GPL-3.0-only
+// Condufunder | Paperback 0.9 | 2.1.1 | adapted 2026-12-27 | GPL-3.0-only
 // Comix by Nicartjay and keiyoushi, with Plus chapter selection and settings.
 /*
 Copyright 2024 Paperback Community
@@ -777,8 +777,8 @@ function mapSlugs(result) {
 // sort parameters for both discovery and search.
 const shelves = [
   {id:'popular',title:'Popular',subtitle:'Most viewed in the last 30 days',order:'views_30d'},
-  {id:'new',title:'Recently Added',order:'created_at'},
-  {id:'latest',title:'Latest Updates',order:'chapter_updated_at'}
+  {id:'latest',title:'Latest Updates',order:'chapter_updated_at'},
+  {id:'new',title:'Recently Added',order:'created_at'}
 ]
 async function browsePage(order,metadata,query,section) {
   const q=String(query?.title||'').trim()

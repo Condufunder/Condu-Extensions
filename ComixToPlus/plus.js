@@ -193,8 +193,8 @@ function mapSlugs(result) {
 // sort parameters for both discovery and search.
 const shelves = [
   {id:'popular',title:'Popular',subtitle:'Most viewed in the last 30 days',order:'views_30d'},
-  {id:'new',title:'Recently Added',order:'created_at'},
-  {id:'latest',title:'Latest Updates',order:'chapter_updated_at'}
+  {id:'latest',title:'Latest Updates',order:'chapter_updated_at'},
+  {id:'new',title:'Recently Added',order:'created_at'}
 ]
 async function browsePage(order,metadata,query,section) {
   const q=String(query?.title||'').trim()
