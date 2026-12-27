@@ -4,6 +4,77 @@
 const namespace = 'comixtoplus.v1.'
 const defaults = { one:true, dedupe:true, bridge:true, follow:true, order:'', filter:'off', names:'' }
 const option = key => stored(key, defaults[key])
+const comixHome = 'https://comix.li/'
+const cookieJar = base.cookieStorageInterceptor
+
+// The site's poster fields can be relative. Resolve them once at the shared
+// mapper used by Home, Search and the title page, without changing page URLs.
+const stockPoster = base.posterUrl.bind(base)
+base.posterUrl = poster => {
+  const value = String(stockPoster(poster) || '').trim()
+  if (/^https?:\/\//i.test(value)) return value
+  if (/^\/\/[^/]/.test(value)) return 'https:' + value
+  if (!value || /^[a-z][a-z0-9+.-]*:/i.test(value)) return stockPoster(null)
+  return comixHome + value.replace(/^\/+/, '')
+}
+
+function forgetCheck(cookie) {
+  // The cookie store bundled with this source only deletes in memory.
+  // Committing the remaining list keeps a forgotten check gone on restart.
+  cookieJar.deleteCookie(cookie)
+  cookieJar.cookies = cookieJar.cookies
+}
+
+// Use Paperback's own cookie store and the original lifetime of the site's
+// verification. An empty or cancelled WebView must not erase an earlier check.
+// Only accept the verification cookie, never login data or local storage.
+function rememberCheck(request, cookies) {
+  const home = /^https:\/\/(?:www\.)?(comix\.(?:li|ws|st|to))(?::443)?(?:[/?#]|$)/i.exec(request?.url || '')
+  if (!home || !Array.isArray(cookies)) return
+  for (const cookie of cookies) {
+    if (cookie?.name !== 'cf_clearance' || typeof cookie.domain !== 'string') continue
+    if (cookie.domain.replace(/^\./,'').toLowerCase() !== home[1].toLowerCase()) continue
+    if (typeof cookie.value !== 'string') continue
+    const expires = cookie.expires == null ? undefined : new Date(cookie.expires)
+    if (expires && !Number.isFinite(expires.getTime())) continue
+    if (!cookie.value || (expires && expires.getTime() <= Date.now())) {
+      forgetCheck(cookie)
+      continue
+    }
+    cookieJar.setCookie({...cookie,expires})
+  }
+}
+base.cloudflareBypassCompleted = async (request,cookies) => rememberCheck(request,cookies)
+
+// HTTP field names are case insensitive. Let the original 0.9 interceptor
+// present Paperback's native prompt for a site-requested challenge.
+const handleResponse = base.requestManager.interceptResponse.bind(base.requestManager)
+base.requestManager.interceptResponse = async (req,res,data) => {
+  const headers = res.headers || {}
+  const field = Object.keys(headers).find(key => key.toLowerCase()==='cf-mitigated')
+  if (field && headers[field]==='challenge' && field!=='cf-mitigated') {
+    res = {...res,headers:{...headers,'cf-mitigated':headers[field]}}
+  }
+  return handleResponse(req,res,data)
+}
+function verificationSettings(page,userAgent) {
+  const request = {method:'GET',url:comixHome,headers:{'user-agent':userAgent}}
+  const check = cookieJar.cookiesForUrl(comixHome).find(c => c.name==='cf_clearance')
+  const status = !check ? 'None' : check.expires ? 'Saved' : 'Session only'
+  const items = [
+    item('webViewRow','open_comix','Open Comix',{
+      request,
+      onComplete:page.selector('finish_comix', cookies => rememberCheck(request,cookies)),
+      onCancel:page.selector('cancel_comix', () => {})
+    }),
+    item('labelRow','verification_state','Verification cookie',{isSelectable:false,value:status})
+  ]
+  if (check) items.push(page.button('forget_check','Forget verification',() => {
+    forgetCheck(check)
+  }))
+  return section('verification','Website verification',items,
+    'Open Comix, complete any check, wait for the site to load and tap Done. Retry your title. Saved means Paperback has a cookie. The site can ask again. Only forget it if the check keeps looping.')
+}
 const names = input => String(input || '').split(/[>\n]/).map(s => s.trim()).filter(Boolean)
 const recent = () => stored('recent', [])
 const ruleFor = id => stored('rules', []).find(r => r.id === id) || { id, picks:['','',''], all:false }
@@ -42,12 +113,13 @@ function seriesList(page) {
     'Refresh the chapter list of a title to see it here. Your saved choices survive the recent list rotating.')]
 }
 
-function settings(page) {
+function settings(page,userAgent) {
   const toggle = (key, title) => page.toggle(key,title,option(key),value => {
     save(key, Boolean(value))
     if (key === 'follow' && !value) save('last', [])
   })
   return [
+    verificationSettings(page,userAgent),
     section('versions','Chapter Versions',[
       toggle('one','One Version Only'), toggle('dedupe','Remove Duplicate Chapters'),
       toggle('bridge','Match Missing Volumes')
@@ -95,7 +167,10 @@ for (const method of ['getSearchResults','getDiscoverSectionItems']) {
   base[method] = async (...args) => mapSlugs(await run(...args))
 }
 base.mangaUrl = id => stock.url(new Map(stored('slugs', [])).get(id) || plainId(id))
-base.getSettingsForm = async () => new SettingsPage('ComixTo Plus', settings)
+base.getSettingsForm = async () => {
+  const userAgent = await Application.getDefaultUserAgent()
+  return new SettingsPage('ComixTo Plus', page => settings(page,userAgent))
+}
 base.getMangaDetails = async id => {
   const result = await stock.manga(plainId(id))
   result.mangaId = id
@@ -107,7 +182,15 @@ async function loadReleases(manga) {
   const id = plainId(manga.mangaId)
   if (loading.has(id)) return loading.get(id)
   const task = (async () => {
-    const rows = await stock.chapters(manga)
+    const result = stock.chapters(manga)
+    // A stalled WebView must not keep this title's shared promise pending
+    // indefinitely. A timeout releases the slot, with no automatic retries.
+    const rows = typeof Application.sleep === 'function' ? await Promise.race([
+      result, Application.sleep(45).then(() => {
+        throw Error('Chapter loading timed out. Use Open Comix in ComixTo Plus settings, then refresh chapters.')
+      })
+    ]) : await result
+    if (!rows.length) throw Error('Comix returned no chapters. Use Open Comix in ComixTo Plus settings, check the title there, then refresh chapters.')
     const entries = new Map()
     for (const raw of rows) {
       const number = Number(raw.chapNum)
