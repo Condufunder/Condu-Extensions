@@ -10,9 +10,26 @@ https://condufunder.github.io/Condu-Extensions
 
 ## Migrating
 
-Look for **Condu’s Extensions** with **Ranobes Reader 2.0.1** and **ComixTo Plus 2.1.2**. Paperback can keep showing the old repository headings until you remove those repository entries. The 0.8 repositories remain available separately. Keep your library, backups and downloads while confirming the new sources work. Refresh a title’s chapters and use Add Source to rematch it if needed. Existing source IDs are retained. The app may store preferences, downloads and reading progress separately by version or repository. Reading position inside a chapter can change with the reading format.
+Look for **Condu’s Extensions** with **Ranobes Reader 2.0.1** and **ComixTo Plus 2.2.0**. Paperback can keep showing the old repository headings until you remove those repository entries. The 0.8 repositories remain available separately. Keep your library, backups and downloads while confirming the new sources work. Refresh a title’s chapters and use Add Source to rematch it if needed. Existing source IDs are retained. The app may store preferences, downloads and reading progress separately by version or repository. Reading position inside a chapter can change with the reading format.
 
 ## ComixTo Plus
+
+### For You
+
+Find **For You** just below **Popular** on the ComixTo Plus Home tab. To personalize it, open **Settings → Extensions → ComixTo Plus → For You**. Choose **Favorite Genres** or tap a title in **Recently opened** or **Suggested titles**. You can also rate a series in **Series Preferences**.
+
+| Choice | What changes in For You |
+| --- | --- |
+| Seen | Hides the title without voting for or against similar stories. |
+| Liked | Hides the title and moves similar picks up. |
+| Not interested | Hides the title and moves similar picks down. |
+| Unseen | Clears the rating and makes the title eligible again. |
+
+Refresh Home after you rate a title. For older choices, open **Hidden Titles**, tap the title and choose **Unseen**. Feedback is saved by Comix ID until you undo it or clear extension data. Renaming a series keeps your choice. Your library, reading progress, search results and other Home rows are unaffected.
+
+The extension ranks each page of Comix’s weekly popular list on your device. It uses favorite genres, ratings and a smaller signal from recent ComixTo Plus titles. It matches available tags, creators, formats and themes from titles and descriptions. Automatic title refreshes can count as recent. You can turn off **Use Recently Opened Titles** or **Show For You**. Opening a title never marks it seen.
+
+Comix receives normal catalog requests. Ratings, favorite genres and the list of up to 84 recent suggestions stay in Paperback’s extension storage. The recommender does not request access to your full Paperback library.
 
 ### Home and search
 
@@ -40,7 +57,7 @@ With translation enabled, up to 16 recent descriptions and translations are kept
 
 Update **ComixTo Plus** under **Condu’s Extensions**. Open the title, tap **…** beside **Chapters**, then tap **Refresh Chapters**. You can keep the same library entry and group choices.
 
-Version 2.1.2 reads release links from the chapter list on the title page. It checks each page against the displayed range, resumes a stalled page directly and applies your group preferences after collecting the list. Releases of the same chapter can appear on different pages. A long list may take several seconds.
+Version 2.2.0 checks the displayed chapter range and waits for new release links when the page number changes. If the list stalls and reopens on page one, the extension navigates back to the requested page. A blank resumed page gets one fresh attempt. The extension checks the full list before applying your group preferences because releases of the same chapter can appear on different pages. A long list may take several seconds.
 
 If Comix asks for verification, use **Open Comix** below. If the error says **429**, wait a few minutes before refreshing. If the site itself lists no chapters, check whether you chose the intended edition.
 

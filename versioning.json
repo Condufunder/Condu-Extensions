@@ -1,5 +1,5 @@
 {
-  "buildTime": "2026-12-28T05:10:00.000Z",
+  "buildTime": "2026-12-28T21:29:30.000Z",
   "builtWith": {
     "toolchain": "1.0.0-alpha.95",
     "types": "1.0.0-alpha.95"
@@ -11,8 +11,8 @@
   "sources": [
     {
       "name": "ComixTo Plus",
-      "description": "Choose chapter groups, translate descriptions, see alternate titles and browse new series.",
-      "version": "2.1.2",
+      "description": "Find recommendations, hide seen titles, choose chapter groups and translate descriptions.",
+      "version": "2.2.0",
       "icon": "icon.png",
       "language": "en",
       "contentRating": "MATURE",

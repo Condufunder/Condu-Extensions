@@ -513,7 +513,7 @@ function comicFixture(data,translate) {
   return {...app,requests:calls,fixture}
 }
 const translationCard=info=>info.extras?.find(section=>section.id==='english-preview')?.items[0]
-test('Comix shows the three Home lists in order and paginates by the correct date or view count',async()=>{
+test('Comix shows the Home lists in order and paginates by the correct date or view count',async()=>{
   const {source}=run(comic)
   let pages=[]
   source.captureBrowse=async url=>{
@@ -524,7 +524,7 @@ test('Comix shows the three Home lists in order and paginates by the correct dat
     return {items:[{title:'Series',url:'/title/a1-aoku-somero',poster:{medium:'/cover.jpg'}}],hasNextPage:page===1}
   }
   const all=await source.getDiscoverSections()
-  assert.deepEqual(Array.from(all,s=>s.title),['Popular','Latest Updates','Recently Added'])
+  assert.deepEqual(Array.from(all,s=>s.title),['Popular','For You','Latest Updates','Recently Added'])
   assert.deepEqual(Array.from(await source.getSortingOptions(),s=>s.id),['relevance','popular','latest','new'])
   for (const s of all) {
     const first=await source.getDiscoverSectionItems(s)
@@ -534,7 +534,7 @@ test('Comix shows the three Home lists in order and paginates by the correct dat
     assert.equal(first.metadata.page,2)
     assert.equal((await source.getDiscoverSectionItems(s,first.metadata)).metadata,undefined)
   }
-  assert.deepEqual(pages,['views_30d','chapter_updated_at','created_at'].flatMap(k=>[k+':desc',k+':desc']))
+  assert.deepEqual(pages,['views_30d','views_7d','chapter_updated_at','created_at'].flatMap(k=>[k+':desc',k+':desc']))
   assert.equal(source.mangaUrl('a1'),comixHome+'title/a1-aoku-somero')
 })
 test('alternate names are visible in About and native metadata, with no translation request by default',async()=>{
@@ -759,27 +759,35 @@ async function chapterSite(pages,options={}) {
     executeInWebView:async view=>{
       views.push(view)
       let current=Number(new URL(view.source.baseUrl).searchParams.get('page')||1)
-      let changeAt=0
+      if (options.restartAtFirst && views.length>1) current=1
+      let changeAt=0, destination, stalePage=0, staleUntil=0
       function adapt(el){
         if(!el.length)return null
         return {
           textContent:el.text(),innerText:el.text(),disabled:el.attr('disabled')!==undefined,
           getAttribute:name=>el.attr(name)??null,
           querySelector:s=>adapt(el.find(s).first()),
-          querySelectorAll:s=>el.find(s).toArray().map(n=>adapt(trees[current-1](n))),
+          querySelectorAll:s=>{
+            const tree=(s==='.mchap-list .mchap-row' && staleUntil>now) ? trees[stalePage-1](s) : el.find(s)
+            return tree.toArray().map(n=>adapt(trees[current-1](n)))
+          },
           scrollIntoView(){},
           click(){
             assert.equal(el[0].name,'button')
-            assert.ok(el.text()===String(current+1)||el.attr('aria-label')==='Next page')
+            destination=Number(el.text())||current+1
+            assert.ok(destination>current && destination<=pages.length)
             clicks.push(current)
-            if(options.stall===current||(options.dropFirst && clicks.length===1))return
+            if(options.stall===current||(options.dropFirst && clicks.length===1)||
+              (views.length===1&&options.stallOnFirst===current)||
+              (views.length===2&&options.stallOnSecond===current))return
             changeAt=now+(options.delay||180)
           }
         }
       }
       const document={
         title:options.title||'Test title',
-        querySelector:s=>adapt(trees[current-1](s).first()),
+        querySelector:s=>s==='.mpage__chapters' && options.blankViews?.includes(views.length)
+          ? null : adapt(trees[current-1](s).first()),
         querySelectorAll:s=>trees[current-1](s).toArray().map(n=>adapt(trees[current-1](n)))
       }
       const ctx={document,URL,location:new URL(view.source.baseUrl),Date:{now:()=>now},
@@ -787,7 +795,12 @@ async function chapterSite(pages,options={}) {
           assert.ok(ms>0)
           now+=ms
           assert.ok(now<130000,'unbounded chapter wait')
-          if(changeAt&&now>=changeAt){current++;changeAt=0}
+          if(changeAt&&now>=changeAt){
+            stalePage=current
+            staleUntil=now+(options.stale||0)
+            current=destination
+            changeAt=0
+          }
           queueMicrotask(fn)
         }}
       ctx.window=ctx
@@ -862,6 +875,31 @@ test('a stuck Next control can resume on the exact page without losing earlier r
   assert.deepEqual(values(await source.getChapters(manga)),['201','202'])
   assert.deepEqual(calls,[comixHome+titlePath,comixHome+titlePath+'?page=2'])
 })
+test('recovers page 6 when both clicks stall on page 5 and the next WebView starts at 1',async()=>{
+  const pages=Array.from({length:8},(_,i)=>listHtml([release(901+i,8-i)],i+1,8,1))
+  pages[0]=pages[0].replace('</nav>','<button class="npager__num">6</button></nav>')
+  const {source,manga,calls,clicks}=await chapterSite(pages,{stallOnFirst:5,restartAtFirst:true})
+  const out=await source.getChapters(manga)
+  assert.deepEqual(values(out),Array.from({length:8},(_,i)=>String(901+i)))
+  assert.deepEqual(calls,[comixHome+titlePath,comixHome+titlePath+'?page=6'])
+  assert.deepEqual(clicks,[1,2,3,4,5,5,1,6,7])
+})
+test('an empty page 6 WebView gets one fresh title view with a verified seek, never an infinite retry',async()=>{
+  const pages=Array.from({length:7},(_,i)=>listHtml([release(901+i,7-i)],i+1,7,1))
+  for(const blankViews of [[2],[2,3]]) {
+    const {source,manga,calls}=await chapterSite(pages,{stallOnFirst:5,blankViews})
+    if(blankViews.length===1)
+      assert.deepEqual(values(await source.getChapters(manga)),Array.from({length:7},(_,i)=>String(901+i)))
+    else await assert.rejects(source.getChapters(manga),/incomplete on page 6/i)
+    assert.deepEqual(calls,[comixHome+titlePath,comixHome+titlePath+'?page=6',comixHome+titlePath])
+  }
+})
+test('the active page can update before the prior links disappear on a resumed WebView',async()=>{
+  const pages=Array.from({length:8},(_,i)=>listHtml([release(901+i,8-i)],i+1,8,1))
+  pages[0]=pages[0].replace('</nav>','<button class="npager__num">6</button></nav>')
+  const {source,manga}=await chapterSite(pages,{stallOnFirst:3,stallOnSecond:5,restartAtFirst:true,stale:480})
+  assert.deepEqual(values(await source.getChapters(manga)),Array.from({length:8},(_,i)=>String(901+i)))
+})
 test('a repeated list and links to another title or site cannot produce a partial list',async()=>{
   for (const second of [release(201,2),release(202,1,'','',{url:'/title/def34-test-remake/202-chapter-1'}),
     release(202,1,'','',{url:'https://other.invalid/'+titlePath+'/202-chapter-1'})]){
@@ -899,4 +937,160 @@ test('an interrupted refresh leaves the previously verified release map usable',
   const details=await source.getChapterDetails(chapter)
   assert.equal(details.id,'101')
   assert.equal(calls.length,1)
+})
+
+const pick=(hid,title,genre,more={})=>({
+  hid,title,url:'/title/'+hid+'-series',poster:{medium:'/cover/'+hid+'.jpg'},
+  genres:genre?[{title:genre}]:[],...more
+})
+const weekly=[
+  pick('a1','Golden Harbor','Romance'),
+  pick('a2','A Small Cafe','Romance'),
+  pick('b1','Shadow Trail','Wuxia'),
+  pick('b2','Cloud Palace','Wuxia'),
+  pick('c1','Last Defense','Sports')
+]
+const forYou={id:'for-you',type:1}
+function recTest(pages=[weekly],state=new Map()) {
+  const requests=[]
+  let invalidations=0
+  const app=run(comic,{},state,{invalidateDiscoverSections:()=>{invalidations++},
+    scheduleRequest:async()=>assert.fail('feedback must not issue separate requests')})
+  const {source,find,registry}=app
+  source.captureBrowse=async url=>{
+    requests.push(url)
+    const page=Number(new URL(url).searchParams.get('page')||1)
+    return {items:pages[page-1]||[],hasNextPage:page<pages.length}
+  }
+  const settings=async()=>find(await source.getSettingsForm(),'for_you').form
+  const suggest=async meta=>source.getDiscoverSectionItems(forYou,meta)
+  const setStatus=async(form,id,choice)=>{
+    const menu=find(form,'vote_'+id)
+    assert.equal(menu?.type,'menuRow')
+    const value=menu.items.find(it=>it.title===choice)
+    assert.ok(value)
+    await registry.get(menu.onSelect)(value.id)
+  }
+  return {...app,suggest,settings,requests,setStatus,updates:()=>invalidations}
+}
+const recIDs=page=>Array.from(page.items,x=>x.mangaId)
+test('For You begins with weekly results, learns from likes and dislikes, and only sends a catalog URL',async()=>{
+  const a=recTest()
+  const initial=await a.suggest()
+  assert.deepEqual(recIDs(initial),['a1','a2','b1','b2','c1'])
+  assert.equal(initial.items[0].imageUrl,'https://comix.li/cover/a1.jpg')
+  assert.equal(initial.items[0].type,'simpleCarouselItem')
+  const form=await a.settings()
+  await a.setStatus(form,'b1','Liked')
+  await a.setStatus(form,'a1','Not interested')
+  const changed=await a.suggest()
+  assert.deepEqual(recIDs(changed),['b2','c1','a2'])
+  assert.match(changed.items[0].subtitle,/Wuxia/i)
+  assert.equal(a.updates(),2)
+  assert.ok(a.requests.every(url=>url===comixHome+'browse?sort=views_7d%3Adesc'))
+})
+test('Seen survives a restart and a renamed slug, stays neutral, and can be undone in Hidden Titles',async()=>{
+  const a=recTest()
+  await a.suggest()
+  await a.setStatus(await a.settings(),'a1','Seen')
+  const modified=[{...weekly[0],title:'New name',url:'/title/a1-new-name'},...weekly.slice(1)]
+  const b=recTest([modified],a.state)
+  assert.deepEqual(recIDs(await b.suggest()),['a2','b1','b2','c1'])
+  const settings=await b.settings(),hidden=b.find(settings,'hidden_titles').form
+  assert.equal(b.find(hidden,'vote_a1').value,'seen')
+  assert.ok(recIDs(await b.source.getSearchResults({title:'New name'})).includes('a1'))
+  for(const id of ['popular','latest','new'])assert.ok(recIDs(await b.source.getDiscoverSectionItems({id})).includes('a1'))
+  await b.setStatus(hidden,'a1','Unseen')
+  assert.equal(recIDs(await b.suggest())[0],'a1')
+  assert.equal(b.find(hidden,'vote_a1'),undefined)
+})
+test('For You skips seen pages, ignores duplicate IDs on later pages and never hides an unseen title with the same name',async()=>{
+  const a=recTest([[weekly[0]],[weekly[0],weekly[1],weekly[1]],[weekly[1],pick('x2',weekly[0].title,'Sci-Fi')]])
+  await a.suggest()
+  await a.setStatus(await a.settings(),'a1','Seen')
+  const first=await a.suggest()
+  assert.deepEqual(recIDs(first),['a2'])
+  const next=await a.suggest(first.metadata)
+  assert.deepEqual(recIDs(next),['x2'])
+  assert.equal(next.metadata,undefined)
+})
+test('For You allows favorite genres, learned preferences, and the entire shelf to be toggled',async()=>{
+  const a=recTest()
+  const form=await a.settings()
+  const fav=a.find(form,'favorite_genres').form
+  await a.change(fav,'genre_sports',true)
+  assert.equal(recIDs(await a.suggest())[0],'c1')
+  await a.change(fav,'genre_sports',false)
+  await a.change(form,'show_for_you',false)
+  assert.equal((await a.source.getDiscoverSections()).some(s=>s.id===forYou.id),false)
+  const before=a.requests.length
+  assert.equal((await a.suggest()).items.length,0)
+  assert.equal(a.requests.length,before)
+  await a.change(form,'show_for_you',true)
+  assert.deepEqual(recIDs(await a.suggest()),recIDs({items:weekly.map(m=>({mangaId:m.hid}))}))
+})
+test('recommendation settings accept recent series, preserve custom names, and never mark a fetch as seen',async()=>{
+  const a=recTest()
+  a.source.fetchCheerio=async()=>()=>({first:()=>({text:()=>JSON.stringify({queries:{detail:{result:{
+    hid:'orig',title:'Example',type:'manhua',genres:[{title:'Wuxia'}],poster:{medium:'/cover.jpg'}
+  }}}})})})
+  await a.source.getMangaDetails('orig')
+  const main=await a.source.getSettingsForm(),form=await a.settings()
+  assert.equal(a.find(form,'vote_orig').value,'unseen')
+  assert.equal(recIDs(await a.suggest())[0],'b1')
+  await a.change(form,'recent_picks',false)
+  assert.equal(recIDs(await a.suggest())[0],'a1')
+  const sub=a.find(a.find(main,'series').form,'series_0').form
+  await a.change(sub,'customTitle','Local title')
+  await a.setStatus(sub,'orig','Liked')
+  assert.equal(a.find(form,'vote_orig').title,'Local title')
+  assert.equal(recIDs(await a.suggest())[0],'b1')
+  await a.setStatus(sub,'orig','Unseen')
+  assert.equal(recIDs(await a.suggest())[0],'a1')
+})
+test('when genre data is sparse the recommender uses shared story topics',async()=>{
+  const a=recTest([[pick('x1','Harbor'),pick('x2','The Last Disciple',null,{synopsis:'A young cultivator in a remote sect.'}),
+    pick('x3','Path of the Sword',null,{synopsis:'Training in a martial arts sect.'})]])
+  await a.suggest()
+  await a.setStatus(await a.settings(),'x2','Liked')
+  assert.equal(recIDs(await a.suggest())[0],'x3')
+})
+test('after dismissing successive pages, For You advances across restarts and Unseen can restore the first pick',async()=>{
+  const pages=Array.from({length:9},(_,i)=>[pick('n'+i,'Title '+i,'Sports')])
+  const state=new Map()
+  for(let i=0;i<pages.length;i++) {
+    const a=recTest(pages,state)
+    assert.deepEqual(recIDs(await a.suggest()),['n'+i])
+    assert.ok(a.requests.length<=2)
+    await a.setStatus(await a.settings(),'n'+i,'Seen')
+  }
+  const b=recTest(pages,state)
+  assert.deepEqual(recIDs(await b.suggest()),[])
+  const hidden=b.find(await b.settings(),'hidden_titles').form
+  await b.setStatus(hidden,'n0','Unseen')
+  assert.deepEqual(recIDs(await b.suggest()),['n0'])
+})
+test('hidden feedback survives suggested and recently opened title limits, with a usable second page',async()=>{
+  const saved=Array.from({length:104},(_,i)=>({id:'n'+i,title:'Title '+i,status:'seen',features:[]}))
+  const a=recTest([[pick('n99','New slug','Sports'),...weekly]],new Map([['comixtoplus.v1.pickVotes',JSON.stringify(saved)]]))
+  assert.equal(recIDs(await a.suggest()).includes('n99'),false)
+  const history=a.find(await a.settings(),'hidden_titles').form
+  const tail=a.find(a.find(history,'more_hidden').form,'more_hidden').form
+  await a.setStatus(tail,'n99','Unseen')
+  assert.equal(recIDs(await a.suggest()).includes('n99'),true)
+  assert.equal(a.find(await a.settings(),'hidden_titles').value,'103')
+})
+test('concurrent For You refreshes share one catalog request and respect feedback submitted in flight',async()=>{
+  const a=recTest([weekly,[weekly[0],weekly[4]]])
+  const initial=await a.suggest()
+  let resolve, calls=0
+  a.source.captureBrowse=()=>{calls++;return new Promise(done=>{resolve=done})}
+  const first=a.suggest(), second=a.suggest()
+  assert.equal(calls,0)
+  await Promise.all([first,second])
+  const more=[a.suggest({page:2}),a.suggest({page:2})]
+  assert.equal(calls,1)
+  await a.setStatus(await a.settings(),initial.items[0].mangaId,'Seen')
+  resolve({items:[weekly[0],weekly[4]]})
+  for(const batch of await Promise.all(more))assert.deepEqual(recIDs(batch),['c1'])
 })

@@ -10,10 +10,10 @@ const write = (file,data) => writeFileSync(file,data)
 const json = obj => JSON.stringify(obj,null,2)+'\n'
 const repo = 'https://condufunder.github.io/Condu-Extensions'
 const name = 'Condu’s Extensions'
-const comicVersion = '2.1.2', readerVersion = '2.0.1'
+const comicVersion = '2.2.0', readerVersion = '2.0.1'
 const author = {name:'Condufunder',github:'https://github.com/Condufunder'}
 const sources = [
-  {name:'ComixTo Plus',description:'Choose chapter groups, translate descriptions, see alternate titles and browse new series.',
+  {name:'ComixTo Plus',description:'Find recommendations, hide seen titles, choose chapter groups and translate descriptions.',
    version:comicVersion,icon:'icon.png',language:'en',contentRating:'MATURE',capabilities:[1,16,4,64,32],
    badges:[{label:'Groups',backgroundColor:'#136996',textColor:'#FFFFFF'}],developers:[author],id:'ComixToPlus'},
   {name:'Ranobes Reader',description:'Light novels in native text or image pages with shared themes and custom colors.',
@@ -21,7 +21,7 @@ const sources = [
    badges:[{label:'Novel',backgroundColor:'#34745B',textColor:'#FFFFFF'}],developers:[author],id:'RanobesReader'}
 ]
 const manifest = {
-  buildTime:'2026-12-28T05:10:00.000Z',
+  buildTime:'2026-12-28T21:29:30.000Z',
   builtWith:{toolchain:'1.0.0-alpha.95',types:'1.0.0-alpha.95'},
   repository:{name,description:'Comics and light novels for Paperback 0.9.'},sources
 }
@@ -63,6 +63,7 @@ const c = [
   'source=(function(base){\n"use strict";',forms,
   read('ComixToPlus/chapters.mjs').replace(/^export function /gm,'function '),
   read('ComixToPlus/translations.js'),
+  read('ComixToPlus/recommendations.js'),
   'const chapterView='+JSON.stringify(chapterView)+';',
   read('ComixToPlus/plus.js'),'})(source.Comix);'
 ].join('\n')
