@@ -5,6 +5,7 @@ async function readComixChapters(hid, page, offset, total, previous) {
   const rows = [], seen = new Set(previous)
   const started = Date.now()
   let advanced = started, clicked = 0, retried = false, scrolled = false
+  let seekFrom = 0, seekTime = 0, seekAttempts = 0, sawItems = false
   const finish = (issue, next) => JSON.stringify({rows, total, issue, next})
   const text = el => (el?.textContent || '').replace(/\s+/g, ' ').trim()
   const number = str => {
@@ -45,10 +46,12 @@ async function readComixChapters(hid, page, offset, total, previous) {
     }
     if (panel) {
       const items = Array.from(panel.querySelectorAll('.mchap-list .mchap-row'))
+      if (items.length) sawItems=true
       const footer = panel.querySelector('.mchap-foot')
       const hint = text(footer?.querySelector('.mchap-foot__hint')).replace(/,/g,'')
       const range = hint.match(/(\d+)\s*(?:to|[-–])\s*(\d+)\s*(?:of|\/)\s*(\d+)/i)
-      const current = Number(text(footer?.querySelector('[aria-current="page"],.npager__num.is-active')))
+      const current = Number(text(footer?.querySelector('[aria-current="page"],.npager__num.is-active'))) ||
+        (range && Number(range[1])===1 ? 1 : 0)
       const buttons = Array.from(footer?.querySelectorAll('button') || []).filter(b => !b.disabled)
       const numbered = buttons.find(b => text(b) === String(page+1))
       const next = buttons.find(b => /^next\b/i.test(b.getAttribute('aria-label') || b.getAttribute('title') || text(b)))
@@ -58,7 +61,24 @@ async function readComixChapters(hid, page, offset, total, previous) {
       if (!items.length && !offset && now-started>500 &&
           /\bno chapters? (?:found|available|yet)|\b0 chapters\b/i.test(text(panel))) return finish('empty')
 
-      if (items.length && rightPage && now-advanced>=240) {
+      // A resumed WebView can display page 1 even with ?page=6 in the URL.
+      // Seek using absolute button labels and verify the range before reading.
+      // On narrow layouts the target may be several button windows away.
+      if (!rows.length && page>1 && current && current!==page && items.length &&
+          now-started>=600 && now-seekTime>=(current===seekFrom ? 1600 : 360)) {
+        if (current!==seekFrom) seekAttempts=0
+        const direction=Math.sign(page-current)
+        const targets=buttons.filter(b=>{
+          const n=Number(text(b))
+          return n>0 && (n-current)*direction>0 && (page-n)*direction>=0
+        }).sort((a,b)=>Math.abs(Number(text(a))-page)-Math.abs(Number(text(b))-page))
+        if (targets.length && seekAttempts<2) {
+          seekAttempts++
+          seekFrom=current
+          seekTime=now
+          targets[0].click()
+        }
+      } else if (items.length && rightPage && now-advanced>=240) {
         const batch = items.map(readRow)
         // A page number may change before its links. Never count a stale
         // page twice, or accept another series from a recommendation card.
@@ -76,7 +96,7 @@ async function readComixChapters(hid, page, offset, total, previous) {
           advanced=now
           clicked=page-1
           retried=false
-          const button=next||numbered
+          const button=numbered||next
           button.click()
         }
       } else if (clicked && !retried && current===clicked && now-advanced>1800) {
@@ -88,6 +108,7 @@ async function readComixChapters(hid, page, offset, total, previous) {
     }
     if (now-advanced > (rows.length ? 4500 : 10500)) {
       if (rows.length) return finish(null,page)
+      if (offset && !sawItems) return finish('blank')
       return finish(panel || offset ? 'incomplete' : 'missing')
     }
     await new Promise(resolve=>setTimeout(resolve,120))

@@ -3,7 +3,7 @@
 // layer handles Paperback IDs, translation selection and local settings.
 const namespace = 'comixtoplus.v1.'
 const defaults = { one:true, dedupe:true, bridge:true, follow:true, order:'', filter:'off', names:'',
-  showAliases:true, translateCard:false }
+  showAliases:true, translateCard:false, showForYou:true, recentPicks:true }
 const option = key => stored(key, defaults[key])
 const comixHome = 'https://comix.li/'
 const cookieJar = base.cookieStorageInterceptor
@@ -116,6 +116,9 @@ function seriesPage(id) {
     const choices = [['','Automatic'], ...Array.from(labels).sort().map(name => [name,name])]
     return [
       seriesTitle(page,id,series,rule),
+      section('recommendations','For You',[
+        voteRow(page,series||{id,title:id},votes().find(v=>v.id===id),'Your feedback')
+      ],statusHelp),
       ...seriesTranslation(page,id),
       section('teams','Group priority',['First choice','Second choice','Third choice'].map((title, i) =>
         page.choice('team_' + i, title, choices, () => ruleFor(id).picks[i],
@@ -143,6 +146,9 @@ function settings(page,userAgent) {
     if (key === 'follow' && !value) save('last', [])
   })
   return [
+    section('recommendations','Recommendations',[
+      page.link('for_you','For You',pickSettings)
+    ],'Choose favorite genres, rate suggestions or restore hidden titles.'),
     verificationSettings(page,userAgent),
     translationSection(page),
     section('versions','Chapter Versions',[
@@ -216,8 +222,13 @@ async function browsePage(order,metadata,query,section) {
   const items=section ? mangas.map(m=>({...m,type})) : mangas
   return mapSlugs({items,metadata:hasNextPage && items.length ? {page:page+1,key} : undefined})
 }
-base.getDiscoverSections=async()=>shelves.map(({order,...s})=>({...s,type:1}))
+base.getDiscoverSections=async()=>{
+  const result=shelves.map(({order,...s})=>({...s,type:1}))
+  if(option('showForYou')) result.splice(1,0,{...pickShelf})
+  return result
+}
 base.getDiscoverSectionItems=async(section,metadata)=>{
+  if(section.id===pickShelf.id) return personalizedPage(metadata)
   const shelf=shelves.find(s=>s.id===section.id)
   return shelf ? browsePage(shelf.order,metadata,null,section) : {items:[]}
 }
@@ -246,7 +257,7 @@ base.getMangaDetails = async id => {
   if (String(id).startsWith(previewPrefix)) return translatedView(id)
   const result = await stock.manga(plainId(id))
   const original=result.mangaInfo
-  rememberSeries(id,{title:original.primaryTitle,aliases:original.secondaryTitles})
+  rememberSeries(id,{title:original.primaryTitle,aliases:original.secondaryTitles,features:pickFeatures(original)})
   return { ...result, mangaId:id, mangaInfo:withAbout(id,original) }
 }
 
@@ -263,9 +274,9 @@ base.captureChapters=async pageUrl=>{
   const releases=[], seen=new Set()
   const verify=()=>Error('Comix needs website verification. In ComixTo Plus settings tap Open Comix, finish the check, then refresh chapters.')
   const incomplete=pg=>Error('Comix chapter list incomplete on page '+pg+'. Refresh Chapters to try again.')
-  let page=1, total=0, previous=[]
+  let page=1, total=0, recovering=false
   for (;;) {
-    const url=pageUrl+(page===1?'':'?page='+page)
+    const url=pageUrl+(page===1 || recovering?'':'?page='+page)
     const [res,data]=await Application.scheduleRequest({url,method:'GET'})
     if (res.status===429) throw Error('Comix has temporarily limited requests (429). Wait a few minutes before refreshing chapters.')
     if (res.status===403) throw Error('Comix denied access (403). Use Open Comix in settings to check this title, then refresh chapters.')
@@ -273,7 +284,8 @@ base.captureChapters=async pageUrl=>{
     if (state?.done) throw incomplete(page)
     const html=Application.arrayBufferToUTF8String(data)
     if (/<title[^>]*>\s*(?:just a moment|performing security verification)/i.test(html)) throw verify()
-    const args=[hid,page,releases.length,total,previous]
+    // A resumed view can briefly show links from any earlier page.
+    const args=[hid,page,releases.length,total,Array.from(seen)]
     const view=await Application.executeInWebView({
       source:{html,baseUrl:url,loadCSS:true,loadImages:false,userAgent},
       inject:'return '+chapterView+'(...'+JSON.stringify(args)+')',
@@ -290,6 +302,13 @@ base.captureChapters=async pageUrl=>{
       // Older site layouts may still supply the original source's chapter list.
       return legacyChapters(pageUrl)
     }
+    // If a direct resume never displayed the list, load the base title once.
+    // The WebView still needs to find and verify the same page and offset.
+    if (page>1 && result?.issue==='blank' && !recovering) {
+      recovering=true
+      continue
+    }
+    recovering=false
     if (result?.issue || !Array.isArray(result?.rows) || !result.rows.length) throw incomplete(page)
     if (total && total!==result.total) throw incomplete(page)
     total=result.total
@@ -307,7 +326,6 @@ base.captureChapters=async pageUrl=>{
     }
     if (!Number.isSafeInteger(result.next) || result.next<=page ||
         result.next>page+result.rows.length || (total && releases.length>=total)) throw incomplete(page)
-    previous=result.rows.map(r=>r.id)
     page=result.next
     if (state) state.progress=releases.length
   }
