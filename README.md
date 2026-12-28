@@ -10,7 +10,7 @@ https://condufunder.github.io/Condu-Extensions
 
 ## Migrating
 
-Look for **Condu’s Extensions** with **Ranobes Reader 2.0.1** and **ComixTo Plus 2.2.0**. Paperback can keep showing the old repository headings until you remove those repository entries. The 0.8 repositories remain available separately. Keep your library, backups and downloads while confirming the new sources work. Refresh a title’s chapters and use Add Source to rematch it if needed. Existing source IDs are retained. The app may store preferences, downloads and reading progress separately by version or repository. Reading position inside a chapter can change with the reading format.
+Look for **Condu’s Extensions** with **Ranobes Reader 2.0.1** and **ComixTo Plus 2.2.1**. Paperback can keep showing the old repository headings until you remove those repository entries. The 0.8 repositories remain available separately. Keep your library, backups and downloads while confirming the new sources work. Refresh a title’s chapters and use Add Source to rematch it if needed. Existing source IDs are retained. The app may store preferences, downloads and reading progress separately by version or repository. Reading position inside a chapter can change with the reading format.
 
 ## ComixTo Plus
 
@@ -57,7 +57,11 @@ With translation enabled, up to 16 recent descriptions and translations are kept
 
 Update **ComixTo Plus** under **Condu’s Extensions**. Open the title, tap **…** beside **Chapters**, then tap **Refresh Chapters**. You can keep the same library entry and group choices.
 
-Version 2.2.0 checks the displayed chapter range and waits for new release links when the page number changes. If the list stalls and reopens on page one, the extension navigates back to the requested page. A blank resumed page gets one fresh attempt. The extension checks the full list before applying your group preferences because releases of the same chapter can appear on different pages. A long list may take several seconds.
+Version 2.2.1 retries a blank first page, accepts compact chapter links and checks the title ID, release ID and displayed range. If the chapter panel still has no links, the extension can try the original source’s chapter reader. Each newly listed chapter carries its verified path so opening it after a restart can skip an extra list fetch.
+
+On a long title, check the first and last visible chapter labels. **Partial list** shows how many releases have loaded. Use **Refresh Chapters** to continue. Each pass normally adds up to 480 releases, fewer on a slow connection. Several groups may share a chapter number. As more releases arrive, your preferred group can replace a fallback. **Saved list** means the extension is showing a previous copy. **Alternate list** means the original reader found links but could not confirm the total.
+
+The extension keeps up to six recent lists and 20,000 release records in local storage. It reuses a saved position for up to six hours. **Clear saved chapter lists** in ComixTo Plus settings restarts indexing on the next refresh. It keeps library entries, downloads, group preferences and ratings.
 
 If Comix asks for verification, use **Open Comix** below. If the error says **429**, wait a few minutes before refreshing. If the site itself lists no chapters, check whether you chose the intended edition.
 
