@@ -1,0 +1,95 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Runs inside Paperback's WebView. Read only the title's rendered list. The
+// site can render rows without calling JSON.parse in the main page context.
+async function readComixChapters(hid, page, offset, total, previous) {
+  const rows = [], seen = new Set(previous)
+  const started = Date.now()
+  let advanced = started, clicked = 0, retried = false, scrolled = false
+  const finish = (issue, next) => JSON.stringify({rows, total, issue, next})
+  const text = el => (el?.textContent || '').replace(/\s+/g, ' ').trim()
+  const number = str => {
+    const match = str.match(/-?\d+(?:\.\d+)?/)
+    return match ? Number(match[0]) : undefined
+  }
+  function readRow(row) {
+    const anchor = row.querySelector('a.mchap-row__primary[href]')
+    if (!anchor) return
+    let link
+    try { link = new URL(anchor.getAttribute('href'), 'https://comix.li/') } catch { return }
+    const path = link.pathname.match(/^\/title\/([^/]+)\/(\d+)-chapter-[^/]+\/?$/)
+    if (!path || link.origin !== 'https://comix.li' || path[1].split('-')[0] !== hid) return
+    const label = text(anchor.querySelector('.mchap-row__ch'))
+    const num = number(label) ?? number(link.pathname.split('-chapter-').pop())
+    if (!Number.isFinite(num)) return
+    const group = row.querySelector('.mchap-row__group')
+    const volume = number(text(row.querySelector('.mchap-row__vol,.mchap-row__volume')))
+    return {
+      id:path[2], url:link.pathname.replace(/\/$/, ''), number:num, volume,
+      name:text(anchor.querySelector('.mchap-row__title')),
+      language:row.getAttribute('data-lang') || anchor.getAttribute('hreflang') || 'en',
+      group:{name:text(group)}, isOfficial:!!row.querySelector('.mchap-row__group.is-official'),
+      createdAtFormatted:text(row.querySelector('.mchap-row__time'))
+    }
+  }
+
+  // Return completed pages to the extension before a long list can exhaust
+  // one WebView. Never advance an offset until every release has been read.
+  while (true) {
+    const now = Date.now()
+    if (/^just a moment|^performing security verification/i.test(document.title) ||
+        document.querySelector('#challenge-running,#challenge-form')) return finish('verification')
+    const panel = document.querySelector('.mpage__chapters')
+    if (panel && !scrolled) {
+      panel.scrollIntoView?.({block:'start'})
+      scrolled = true
+    }
+    if (panel) {
+      const items = Array.from(panel.querySelectorAll('.mchap-list .mchap-row'))
+      const footer = panel.querySelector('.mchap-foot')
+      const hint = text(footer?.querySelector('.mchap-foot__hint')).replace(/,/g,'')
+      const range = hint.match(/(\d+)\s*(?:to|[-–])\s*(\d+)\s*(?:of|\/)\s*(\d+)/i)
+      const current = Number(text(footer?.querySelector('[aria-current="page"],.npager__num.is-active')))
+      const buttons = Array.from(footer?.querySelectorAll('button') || []).filter(b => !b.disabled)
+      const numbered = buttons.find(b => text(b) === String(page+1))
+      const next = buttons.find(b => /^next\b/i.test(b.getAttribute('aria-label') || b.getAttribute('title') || text(b)))
+      const end = offset+items.length
+      const rightPage = (!current || current===page) && (!range ||
+        (Number(range[1])===offset+1 && Number(range[2])===end && end<=Number(range[3])))
+      if (!items.length && !offset && now-started>500 &&
+          /\bno chapters? (?:found|available|yet)|\b0 chapters\b/i.test(text(panel))) return finish('empty')
+
+      if (items.length && rightPage && now-advanced>=240) {
+        const batch = items.map(readRow)
+        // A page number may change before its links. Never count a stale
+        // page twice, or accept another series from a recommendation card.
+        const ids = new Set(batch.map(r=>r?.id))
+        if (batch.every(r=>r && !seen.has(r.id)) && ids.size===items.length) {
+          if (range) {
+            if (total && total!==Number(range[3])) return finish('changed')
+            total=Number(range[3])
+          }
+          for (const r of batch) { rows.push(r); seen.add(r.id) }
+          offset=end
+          if (total ? offset===total : !next && !numbered) return finish()
+          page++
+          if (now-started>=14500 || !(next||numbered)) return finish(null,page)
+          advanced=now
+          clicked=page-1
+          retried=false
+          const button=next||numbered
+          button.click()
+        }
+      } else if (clicked && !retried && current===clicked && now-advanced>1800) {
+        // Select an exact page only. Repeating a late Next click can skip it.
+        const target = buttons.find(b=>text(b)===String(page))
+        retried=true
+        if (target) target.click()
+      }
+    }
+    if (now-advanced > (rows.length ? 4500 : 10500)) {
+      if (rows.length) return finish(null,page)
+      return finish(panel || offset ? 'incomplete' : 'missing')
+    }
+    await new Promise(resolve=>setTimeout(resolve,120))
+  }
+}

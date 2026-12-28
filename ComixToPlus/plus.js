@@ -251,18 +251,86 @@ base.getMangaDetails = async id => {
 }
 
 const chapterMaps = new Map(), loading = new Map()
+// Title pages render their chapter links even when the old list callback
+// supplies nothing. Return text across the iOS bridge just as Browse does.
+const legacyChapters=base.captureChapters.bind(base)
+base.captureChapters=async pageUrl=>{
+  const path=/^https:\/\/comix\.li\/title\/([^/?#]+)$/.exec(pageUrl)
+  if (!path) throw Error('Open this Comix title again from Search.')
+  const hid=plainId(path[1].split('-')[0])
+  const state=loading.get(hid)
+  const userAgent=await Application.getDefaultUserAgent()
+  const releases=[], seen=new Set()
+  const verify=()=>Error('Comix needs website verification. In ComixTo Plus settings tap Open Comix, finish the check, then refresh chapters.')
+  const incomplete=pg=>Error('Comix chapter list incomplete on page '+pg+'. Refresh Chapters to try again.')
+  let page=1, total=0, previous=[]
+  for (;;) {
+    const url=pageUrl+(page===1?'':'?page='+page)
+    const [res,data]=await Application.scheduleRequest({url,method:'GET'})
+    if (res.status===429) throw Error('Comix has temporarily limited requests (429). Wait a few minutes before refreshing chapters.')
+    if (res.status===403) throw Error('Comix denied access (403). Use Open Comix in settings to check this title, then refresh chapters.')
+    if (res.status<200 || res.status>=300) throw Error('Comix could not load chapter page '+page+' (HTTP '+res.status+').')
+    if (state?.done) throw incomplete(page)
+    const html=Application.arrayBufferToUTF8String(data)
+    if (/<title[^>]*>\s*(?:just a moment|performing security verification)/i.test(html)) throw verify()
+    const args=[hid,page,releases.length,total,previous]
+    const view=await Application.executeInWebView({
+      source:{html,baseUrl:url,loadCSS:true,loadImages:false,userAgent},
+      inject:'return '+chapterView+'(...'+JSON.stringify(args)+')',
+      storage:{cookies:cookieJar.cookiesForUrl(url)}
+    })
+    if (state?.done) throw incomplete(page)
+    let result=view?.result
+    if (typeof result==='string') {
+      try { result=JSON.parse(result) } catch { throw incomplete(page) }
+    }
+    if (result?.issue==='verification') throw verify()
+    if (result?.issue==='empty') throw Error('Comix has no chapters listed for this title. Check the series in Open Comix.')
+    if (page===1 && result?.issue==='missing') {
+      // Older site layouts may still supply the original source's chapter list.
+      return legacyChapters(pageUrl)
+    }
+    if (result?.issue || !Array.isArray(result?.rows) || !result.rows.length) throw incomplete(page)
+    if (total && total!==result.total) throw incomplete(page)
+    total=result.total
+    if (!Number.isSafeInteger(total) || total<0) throw incomplete(page)
+    for (const r of result.rows) {
+      const m=/^\/title\/([^/]+)\/(\d+)-chapter-[^/?#]+$/.exec(r?.url)
+      if (!m || m[1].split('-')[0]!==hid || m[2]!==r.id || seen.has(r.id) ||
+          !Number.isFinite(r.number)) throw incomplete(page)
+      seen.add(r.id)
+      releases.push(r)
+    }
+    if (!result.next) {
+      if (total && total!==releases.length) throw incomplete(page)
+      return releases
+    }
+    if (!Number.isSafeInteger(result.next) || result.next<=page ||
+        result.next>page+result.rows.length || (total && releases.length>=total)) throw incomplete(page)
+    previous=result.rows.map(r=>r.id)
+    page=result.next
+    if (state) state.progress=releases.length
+  }
+}
+
 async function loadReleases(manga) {
   const id = plainId(manga.mangaId)
-  if (loading.has(id)) return loading.get(id)
-  const task = (async () => {
-    const result = stock.chapters(manga)
-    // A stalled WebView must not keep this title's shared promise pending
-    // indefinitely. A timeout releases the slot, with no automatic retries.
-    const rows = typeof Application.sleep === 'function' ? await Promise.race([
-      result, Application.sleep(45).then(() => {
+  if (loading.has(id)) return loading.get(id).promise
+  const state = {progress:0,done:false}
+  loading.set(id,state)
+  // A long, advancing list is fine. Release a stalled request so a manual
+  // refresh can start again. A late response cannot replace a newer map.
+  async function timeout() {
+    while (!state.done) {
+      const last=state.progress
+      await Application.sleep(45)
+      if (!state.done && state.progress===last)
         throw Error('Chapter loading timed out. Use Open Comix in ComixTo Plus settings, then refresh chapters.')
-      })
-    ]) : await result
+    }
+  }
+  state.promise = (async () => {
+    const result = stock.chapters(manga)
+    const rows = typeof Application.sleep === 'function' ? await Promise.race([result,timeout()]) : await result
     if (!rows.length) throw Error('Comix returned no chapters. Use Open Comix in ComixTo Plus settings, check the title there, then refresh chapters.')
     const entries = new Map()
     for (const raw of rows) {
@@ -279,8 +347,7 @@ async function loadReleases(manga) {
     if (chapterMaps.size > 8) chapterMaps.delete(chapterMaps.keys().next().value)
     return entries
   })()
-  loading.set(id, task)
-  try { return await task } finally { loading.delete(id) }
+  try { return await state.promise } finally { state.done=true; loading.delete(id) }
 }
 
 base.getChapters = async manga => {
