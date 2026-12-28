@@ -1,20 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Runs inside Paperback's WebView. Read only the title's rendered list. The
 // site can render rows without calling JSON.parse in the main page context.
-async function readComixChapters(hid, page, offset, total, previous) {
+async function readComixChapters(hid, page, offset, total, previous, limit) {
   const rows = [], seen = new Set(previous)
   const started = Date.now()
   let advanced = started, clicked = 0, retried = false, scrolled = false
-  let seekFrom = 0, seekTime = 0, seekAttempts = 0, sawItems = false
-  const finish = (issue, next) => JSON.stringify({rows, total, issue, next})
+  let seekFrom = 0, seekTime = 0, seekAttempts = 0, sawItems = false, reason
+  const finish = (issue, next) => JSON.stringify({rows, total, issue, next, page})
   const text = el => (el?.textContent || '').replace(/\s+/g, ' ').trim()
   const number = str => {
     const match = str.match(/-?\d+(?:\.\d+)?/)
     return match ? Number(match[0]) : undefined
   }
-  function readRow(row) {
-    const anchor = row.querySelector('a.mchap-row__primary[href]')
-    if (!anchor) return
+  function readRow(anchor) {
     let link
     try { link = new URL(anchor.getAttribute('href'), 'https://comix.li/') } catch { return }
     const path = link.pathname.match(/^\/title\/([^/]+)\/(\d+)-chapter-[^/]+\/?$/)
@@ -22,6 +20,7 @@ async function readComixChapters(hid, page, offset, total, previous) {
     const label = text(anchor.querySelector('.mchap-row__ch'))
     const num = number(label) ?? number(link.pathname.split('-chapter-').pop())
     if (!Number.isFinite(num)) return
+    const row=anchor.closest?.('.mchap-row,.mchap-item,li')||anchor
     const group = row.querySelector('.mchap-row__group')
     const volume = number(text(row.querySelector('.mchap-row__vol,.mchap-row__volume')))
     return {
@@ -45,7 +44,12 @@ async function readComixChapters(hid, page, offset, total, previous) {
       scrolled = true
     }
     if (panel) {
-      const items = Array.from(panel.querySelectorAll('.mchap-list .mchap-row'))
+      // Some compact views have no desktop row wrappers. Only consider
+      // chapter links within the title's own panel, never related series.
+      const links=Array.from(panel.querySelectorAll('a[href*="-chapter-"]'))
+      // Ignore loading placeholders and count a link rendered for both
+      // compact and expanded layouts only once.
+      const items=Array.from(new Map(links.map(a=>[a.getAttribute('href'),a])).values())
       if (items.length) sawItems=true
       const footer = panel.querySelector('.mchap-foot')
       const hint = text(footer?.querySelector('.mchap-foot__hint')).replace(/,/g,'')
@@ -58,8 +62,10 @@ async function readComixChapters(hid, page, offset, total, previous) {
       const end = offset+items.length
       const rightPage = (!current || current===page) && (!range ||
         (Number(range[1])===offset+1 && Number(range[2])===end && end<=Number(range[3])))
-      if (!items.length && !offset && now-started>500 &&
+      if (!items.length && !offset && now-started>1200 &&
           /\bno chapters? (?:found|available|yet)|\b0 chapters\b/i.test(text(panel))) return finish('empty')
+      if (!items.length && /\btoo many requests\b|\brate limited\b/i.test(text(panel))) return finish('limited')
+      if(items.length && !rightPage) reason='range'
 
       // A resumed WebView can display page 1 even with ?page=6 in the URL.
       // Seek using absolute button labels and verify the range before reading.
@@ -83,7 +89,9 @@ async function readComixChapters(hid, page, offset, total, previous) {
         // A page number may change before its links. Never count a stale
         // page twice, or accept another series from a recommendation card.
         const ids = new Set(batch.map(r=>r?.id))
-        if (batch.every(r=>r && !seen.has(r.id)) && ids.size===items.length) {
+        if (batch.some(r=>!r)) reason='links'
+        else if(ids.size!==items.length || batch.some(r=>seen.has(r.id))) reason='repeated'
+        else {
           if (range) {
             if (total && total!==Number(range[3])) return finish('changed')
             total=Number(range[3])
@@ -92,7 +100,9 @@ async function readComixChapters(hid, page, offset, total, previous) {
           offset=end
           if (total ? offset===total : !next && !numbered) return finish()
           page++
-          if (now-started>=14500 || !(next||numbered)) return finish(null,page)
+          // Hand verified links to Paperback regularly instead of waiting for
+          // a large title to finish inside one temporary WebView.
+          if (now-started>=6800 || rows.length>=limit || !(next||numbered)) return finish(null,page)
           advanced=now
           clicked=page-1
           retried=false
@@ -106,10 +116,10 @@ async function readComixChapters(hid, page, offset, total, previous) {
         if (target) target.click()
       }
     }
-    if (now-advanced > (rows.length ? 4500 : 10500)) {
+    if (now-advanced > (rows.length ? 3400 : 7600)) {
       if (rows.length) return finish(null,page)
-      if (offset && !sawItems) return finish('blank')
-      return finish(panel || offset ? 'incomplete' : 'missing')
+      if (!sawItems) return finish(panel || offset ? 'blank' : 'missing')
+      return finish(reason||'range')
     }
     await new Promise(resolve=>setTimeout(resolve,120))
   }

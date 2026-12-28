@@ -150,6 +150,9 @@ function settings(page,userAgent) {
       page.link('for_you','For You',pickSettings)
     ],'Choose favorite genres, rate suggestions or restore hidden titles.'),
     verificationSettings(page,userAgent),
+    section('chapterIndex','Chapter lists',[
+      page.button('clear_lists','Clear saved chapter lists',clearIndexes)
+    ],'Partial list means more releases are available. Refresh Chapters to continue. Clearing saved lists restarts the next refresh and keeps your library and group choices.'),
     translationSection(page),
     section('versions','Chapter Versions',[
       toggle('one','One Version Only'), toggle('dedupe','Remove Duplicate Chapters'),
@@ -261,76 +264,6 @@ base.getMangaDetails = async id => {
   return { ...result, mangaId:id, mangaInfo:withAbout(id,original) }
 }
 
-const chapterMaps = new Map(), loading = new Map()
-// Title pages render their chapter links even when the old list callback
-// supplies nothing. Return text across the iOS bridge just as Browse does.
-const legacyChapters=base.captureChapters.bind(base)
-base.captureChapters=async pageUrl=>{
-  const path=/^https:\/\/comix\.li\/title\/([^/?#]+)$/.exec(pageUrl)
-  if (!path) throw Error('Open this Comix title again from Search.')
-  const hid=plainId(path[1].split('-')[0])
-  const state=loading.get(hid)
-  const userAgent=await Application.getDefaultUserAgent()
-  const releases=[], seen=new Set()
-  const verify=()=>Error('Comix needs website verification. In ComixTo Plus settings tap Open Comix, finish the check, then refresh chapters.')
-  const incomplete=pg=>Error('Comix chapter list incomplete on page '+pg+'. Refresh Chapters to try again.')
-  let page=1, total=0, recovering=false
-  for (;;) {
-    const url=pageUrl+(page===1 || recovering?'':'?page='+page)
-    const [res,data]=await Application.scheduleRequest({url,method:'GET'})
-    if (res.status===429) throw Error('Comix has temporarily limited requests (429). Wait a few minutes before refreshing chapters.')
-    if (res.status===403) throw Error('Comix denied access (403). Use Open Comix in settings to check this title, then refresh chapters.')
-    if (res.status<200 || res.status>=300) throw Error('Comix could not load chapter page '+page+' (HTTP '+res.status+').')
-    if (state?.done) throw incomplete(page)
-    const html=Application.arrayBufferToUTF8String(data)
-    if (/<title[^>]*>\s*(?:just a moment|performing security verification)/i.test(html)) throw verify()
-    // A resumed view can briefly show links from any earlier page.
-    const args=[hid,page,releases.length,total,Array.from(seen)]
-    const view=await Application.executeInWebView({
-      source:{html,baseUrl:url,loadCSS:true,loadImages:false,userAgent},
-      inject:'return '+chapterView+'(...'+JSON.stringify(args)+')',
-      storage:{cookies:cookieJar.cookiesForUrl(url)}
-    })
-    if (state?.done) throw incomplete(page)
-    let result=view?.result
-    if (typeof result==='string') {
-      try { result=JSON.parse(result) } catch { throw incomplete(page) }
-    }
-    if (result?.issue==='verification') throw verify()
-    if (result?.issue==='empty') throw Error('Comix has no chapters listed for this title. Check the series in Open Comix.')
-    if (page===1 && result?.issue==='missing') {
-      // Older site layouts may still supply the original source's chapter list.
-      return legacyChapters(pageUrl)
-    }
-    // If a direct resume never displayed the list, load the base title once.
-    // The WebView still needs to find and verify the same page and offset.
-    if (page>1 && result?.issue==='blank' && !recovering) {
-      recovering=true
-      continue
-    }
-    recovering=false
-    if (result?.issue || !Array.isArray(result?.rows) || !result.rows.length) throw incomplete(page)
-    if (total && total!==result.total) throw incomplete(page)
-    total=result.total
-    if (!Number.isSafeInteger(total) || total<0) throw incomplete(page)
-    for (const r of result.rows) {
-      const m=/^\/title\/([^/]+)\/(\d+)-chapter-[^/?#]+$/.exec(r?.url)
-      if (!m || m[1].split('-')[0]!==hid || m[2]!==r.id || seen.has(r.id) ||
-          !Number.isFinite(r.number)) throw incomplete(page)
-      seen.add(r.id)
-      releases.push(r)
-    }
-    if (!result.next) {
-      if (total && total!==releases.length) throw incomplete(page)
-      return releases
-    }
-    if (!Number.isSafeInteger(result.next) || result.next<=page ||
-        result.next>page+result.rows.length || (total && releases.length>=total)) throw incomplete(page)
-    page=result.next
-    if (state) state.progress=releases.length
-  }
-}
-
 async function loadReleases(manga) {
   const id = plainId(manga.mangaId)
   if (loading.has(id)) return loading.get(id).promise
@@ -360,6 +293,7 @@ async function loadReleases(manga) {
       entries.set(row.id, { row, raw })
     }
     if (!entries.size && rows.length) throw Error('Unexpected Comix chapter links. Refresh Chapters.')
+    entries.notice=state.notice
     chapterMaps.delete(id)
     chapterMaps.set(id,entries)
     if (chapterMaps.size > 8) chapterMaps.delete(chapterMaps.keys().next().value)
@@ -380,23 +314,31 @@ base.getChapters = async manga => {
   const listed = new Set(names(option('names')).map(normalized))
   const active = !listed.size || filter === 'off' ? rows :
     rows.filter(row => listed.has(normalized(row.group)) === (filter === 'allow'))
+  if(!active.length && entries.notice)
+    throw Error('Your group filter hides every release loaded so far. '+entries.notice)
   const rule = ruleFor(id)
   const winners = chooseChapters(active,{
     one:option('one'), dedupe:option('dedupe'), bridge:option('bridge'),
     follow:option('follow'), all:rule.all, priority:[...rule.picks.filter(Boolean),...names(option('order'))],
     last:stored('last',[]).filter(r => r.id === id).map(r => [r.lang,r.group])
   })
-  return winners.map(row => {
+  return winners.map((row,i) => {
     const { raw } = entries.get(row.id)
+    const notice=(i===0 || i===winners.length-1) ? entries.notice : undefined
+    const title=[raw.plusTitle,notice].filter(Boolean).join(' · ') || undefined
     return { chapterId:row.id, sourceManga:manga, langCode:row.langCode, chapNum:row.chapNum,
-      title:raw.plusTitle || undefined, version:groupName(row.group), volume:row.volume ?? 0,
+      additionalInfo:{comixPath:raw.chapterId}, title, version:groupName(row.group), volume:row.volume ?? 0,
       publishDate:raw.publishDate, sortingIndex:row.chapNum }
   })
 }
 base.getChapterDetails = async chapter => {
   const id = plainId(chapter.sourceManga.mangaId), cid = String(chapter.chapterId)
-  // Rebuild the URL map when the app opens a saved chapter in a new process.
-  const result = chapterMaps.get(id)?.get(cid) || (await loadReleases(chapter.sourceManga)).get(cid)
+  // A saved chapter in Paperback can open without rebuilding a long index.
+  // Treat its stored path as untrusted and check the title and release again.
+  const path=chapter.additionalInfo?.comixPath
+  const direct=typeof path==='string' && releasePath('/'+path,id.split('-')[0],cid) ?
+    {raw:{chapterId:path},row:{langCode:language(chapter.langCode),group:chapter.version}} : null
+  const result = chapterMaps.get(id)?.get(cid) || direct || (await loadReleases(chapter.sourceManga)).get(cid)
   if (!result) throw Error('That upload is no longer listed. Refresh Chapters to find another version.')
   const details = await stock.details({ ...chapter, chapterId:result.raw.chapterId })
   if (details.pages?.length && option('follow')) {

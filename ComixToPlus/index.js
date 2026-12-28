@@ -1,4 +1,4 @@
-// Condufunder | Paperback 0.9 | 2.2.0 | adapted 2026-12-28 | GPL-3.0-only
+// Condufunder | Paperback 0.9 | 2.2.1 | adapted 2026-12-28 | GPL-3.0-only
 // Comix by Nicartjay and keiyoushi, with Plus chapter selection and settings.
 /*
 Copyright 2024 Paperback Community
@@ -824,7 +824,203 @@ function pickSettings(page) {
   return sections
 }
 
-const chapterView="(// SPDX-License-Identifier: GPL-3.0-only\n// Runs inside Paperback's WebView. Read only the title's rendered list. The\n// site can render rows without calling JSON.parse in the main page context.\nasync function readComixChapters(hid, page, offset, total, previous) {\n  const rows = [], seen = new Set(previous)\n  const started = Date.now()\n  let advanced = started, clicked = 0, retried = false, scrolled = false\n  let seekFrom = 0, seekTime = 0, seekAttempts = 0, sawItems = false\n  const finish = (issue, next) => JSON.stringify({rows, total, issue, next})\n  const text = el => (el?.textContent || '').replace(/\\s+/g, ' ').trim()\n  const number = str => {\n    const match = str.match(/-?\\d+(?:\\.\\d+)?/)\n    return match ? Number(match[0]) : undefined\n  }\n  function readRow(row) {\n    const anchor = row.querySelector('a.mchap-row__primary[href]')\n    if (!anchor) return\n    let link\n    try { link = new URL(anchor.getAttribute('href'), 'https://comix.li/') } catch { return }\n    const path = link.pathname.match(/^\\/title\\/([^/]+)\\/(\\d+)-chapter-[^/]+\\/?$/)\n    if (!path || link.origin !== 'https://comix.li' || path[1].split('-')[0] !== hid) return\n    const label = text(anchor.querySelector('.mchap-row__ch'))\n    const num = number(label) ?? number(link.pathname.split('-chapter-').pop())\n    if (!Number.isFinite(num)) return\n    const group = row.querySelector('.mchap-row__group')\n    const volume = number(text(row.querySelector('.mchap-row__vol,.mchap-row__volume')))\n    return {\n      id:path[2], url:link.pathname.replace(/\\/$/, ''), number:num, volume,\n      name:text(anchor.querySelector('.mchap-row__title')),\n      language:row.getAttribute('data-lang') || anchor.getAttribute('hreflang') || 'en',\n      group:{name:text(group)}, isOfficial:!!row.querySelector('.mchap-row__group.is-official'),\n      createdAtFormatted:text(row.querySelector('.mchap-row__time'))\n    }\n  }\n\n  // Return completed pages to the extension before a long list can exhaust\n  // one WebView. Never advance an offset until every release has been read.\n  while (true) {\n    const now = Date.now()\n    if (/^just a moment|^performing security verification/i.test(document.title) ||\n        document.querySelector('#challenge-running,#challenge-form')) return finish('verification')\n    const panel = document.querySelector('.mpage__chapters')\n    if (panel && !scrolled) {\n      panel.scrollIntoView?.({block:'start'})\n      scrolled = true\n    }\n    if (panel) {\n      const items = Array.from(panel.querySelectorAll('.mchap-list .mchap-row'))\n      if (items.length) sawItems=true\n      const footer = panel.querySelector('.mchap-foot')\n      const hint = text(footer?.querySelector('.mchap-foot__hint')).replace(/,/g,'')\n      const range = hint.match(/(\\d+)\\s*(?:to|[-–])\\s*(\\d+)\\s*(?:of|\\/)\\s*(\\d+)/i)\n      const current = Number(text(footer?.querySelector('[aria-current=\"page\"],.npager__num.is-active'))) ||\n        (range && Number(range[1])===1 ? 1 : 0)\n      const buttons = Array.from(footer?.querySelectorAll('button') || []).filter(b => !b.disabled)\n      const numbered = buttons.find(b => text(b) === String(page+1))\n      const next = buttons.find(b => /^next\\b/i.test(b.getAttribute('aria-label') || b.getAttribute('title') || text(b)))\n      const end = offset+items.length\n      const rightPage = (!current || current===page) && (!range ||\n        (Number(range[1])===offset+1 && Number(range[2])===end && end<=Number(range[3])))\n      if (!items.length && !offset && now-started>500 &&\n          /\\bno chapters? (?:found|available|yet)|\\b0 chapters\\b/i.test(text(panel))) return finish('empty')\n\n      // A resumed WebView can display page 1 even with ?page=6 in the URL.\n      // Seek using absolute button labels and verify the range before reading.\n      // On narrow layouts the target may be several button windows away.\n      if (!rows.length && page>1 && current && current!==page && items.length &&\n          now-started>=600 && now-seekTime>=(current===seekFrom ? 1600 : 360)) {\n        if (current!==seekFrom) seekAttempts=0\n        const direction=Math.sign(page-current)\n        const targets=buttons.filter(b=>{\n          const n=Number(text(b))\n          return n>0 && (n-current)*direction>0 && (page-n)*direction>=0\n        }).sort((a,b)=>Math.abs(Number(text(a))-page)-Math.abs(Number(text(b))-page))\n        if (targets.length && seekAttempts<2) {\n          seekAttempts++\n          seekFrom=current\n          seekTime=now\n          targets[0].click()\n        }\n      } else if (items.length && rightPage && now-advanced>=240) {\n        const batch = items.map(readRow)\n        // A page number may change before its links. Never count a stale\n        // page twice, or accept another series from a recommendation card.\n        const ids = new Set(batch.map(r=>r?.id))\n        if (batch.every(r=>r && !seen.has(r.id)) && ids.size===items.length) {\n          if (range) {\n            if (total && total!==Number(range[3])) return finish('changed')\n            total=Number(range[3])\n          }\n          for (const r of batch) { rows.push(r); seen.add(r.id) }\n          offset=end\n          if (total ? offset===total : !next && !numbered) return finish()\n          page++\n          if (now-started>=14500 || !(next||numbered)) return finish(null,page)\n          advanced=now\n          clicked=page-1\n          retried=false\n          const button=numbered||next\n          button.click()\n        }\n      } else if (clicked && !retried && current===clicked && now-advanced>1800) {\n        // Select an exact page only. Repeating a late Next click can skip it.\n        const target = buttons.find(b=>text(b)===String(page))\n        retried=true\n        if (target) target.click()\n      }\n    }\n    if (now-advanced > (rows.length ? 4500 : 10500)) {\n      if (rows.length) return finish(null,page)\n      if (offset && !sawItems) return finish('blank')\n      return finish(panel || offset ? 'incomplete' : 'missing')\n    }\n    await new Promise(resolve=>setTimeout(resolve,120))\n  }\n}\n)";
+const chapterView="(// SPDX-License-Identifier: GPL-3.0-only\n// Runs inside Paperback's WebView. Read only the title's rendered list. The\n// site can render rows without calling JSON.parse in the main page context.\nasync function readComixChapters(hid, page, offset, total, previous, limit) {\n  const rows = [], seen = new Set(previous)\n  const started = Date.now()\n  let advanced = started, clicked = 0, retried = false, scrolled = false\n  let seekFrom = 0, seekTime = 0, seekAttempts = 0, sawItems = false, reason\n  const finish = (issue, next) => JSON.stringify({rows, total, issue, next, page})\n  const text = el => (el?.textContent || '').replace(/\\s+/g, ' ').trim()\n  const number = str => {\n    const match = str.match(/-?\\d+(?:\\.\\d+)?/)\n    return match ? Number(match[0]) : undefined\n  }\n  function readRow(anchor) {\n    let link\n    try { link = new URL(anchor.getAttribute('href'), 'https://comix.li/') } catch { return }\n    const path = link.pathname.match(/^\\/title\\/([^/]+)\\/(\\d+)-chapter-[^/]+\\/?$/)\n    if (!path || link.origin !== 'https://comix.li' || path[1].split('-')[0] !== hid) return\n    const label = text(anchor.querySelector('.mchap-row__ch'))\n    const num = number(label) ?? number(link.pathname.split('-chapter-').pop())\n    if (!Number.isFinite(num)) return\n    const row=anchor.closest?.('.mchap-row,.mchap-item,li')||anchor\n    const group = row.querySelector('.mchap-row__group')\n    const volume = number(text(row.querySelector('.mchap-row__vol,.mchap-row__volume')))\n    return {\n      id:path[2], url:link.pathname.replace(/\\/$/, ''), number:num, volume,\n      name:text(anchor.querySelector('.mchap-row__title')),\n      language:row.getAttribute('data-lang') || anchor.getAttribute('hreflang') || 'en',\n      group:{name:text(group)}, isOfficial:!!row.querySelector('.mchap-row__group.is-official'),\n      createdAtFormatted:text(row.querySelector('.mchap-row__time'))\n    }\n  }\n\n  // Return completed pages to the extension before a long list can exhaust\n  // one WebView. Never advance an offset until every release has been read.\n  while (true) {\n    const now = Date.now()\n    if (/^just a moment|^performing security verification/i.test(document.title) ||\n        document.querySelector('#challenge-running,#challenge-form')) return finish('verification')\n    const panel = document.querySelector('.mpage__chapters')\n    if (panel && !scrolled) {\n      panel.scrollIntoView?.({block:'start'})\n      scrolled = true\n    }\n    if (panel) {\n      // Some compact views have no desktop row wrappers. Only consider\n      // chapter links within the title's own panel, never related series.\n      const links=Array.from(panel.querySelectorAll('a[href*=\"-chapter-\"]'))\n      // Ignore loading placeholders and count a link rendered for both\n      // compact and expanded layouts only once.\n      const items=Array.from(new Map(links.map(a=>[a.getAttribute('href'),a])).values())\n      if (items.length) sawItems=true\n      const footer = panel.querySelector('.mchap-foot')\n      const hint = text(footer?.querySelector('.mchap-foot__hint')).replace(/,/g,'')\n      const range = hint.match(/(\\d+)\\s*(?:to|[-–])\\s*(\\d+)\\s*(?:of|\\/)\\s*(\\d+)/i)\n      const current = Number(text(footer?.querySelector('[aria-current=\"page\"],.npager__num.is-active'))) ||\n        (range && Number(range[1])===1 ? 1 : 0)\n      const buttons = Array.from(footer?.querySelectorAll('button') || []).filter(b => !b.disabled)\n      const numbered = buttons.find(b => text(b) === String(page+1))\n      const next = buttons.find(b => /^next\\b/i.test(b.getAttribute('aria-label') || b.getAttribute('title') || text(b)))\n      const end = offset+items.length\n      const rightPage = (!current || current===page) && (!range ||\n        (Number(range[1])===offset+1 && Number(range[2])===end && end<=Number(range[3])))\n      if (!items.length && !offset && now-started>1200 &&\n          /\\bno chapters? (?:found|available|yet)|\\b0 chapters\\b/i.test(text(panel))) return finish('empty')\n      if (!items.length && /\\btoo many requests\\b|\\brate limited\\b/i.test(text(panel))) return finish('limited')\n      if(items.length && !rightPage) reason='range'\n\n      // A resumed WebView can display page 1 even with ?page=6 in the URL.\n      // Seek using absolute button labels and verify the range before reading.\n      // On narrow layouts the target may be several button windows away.\n      if (!rows.length && page>1 && current && current!==page && items.length &&\n          now-started>=600 && now-seekTime>=(current===seekFrom ? 1600 : 360)) {\n        if (current!==seekFrom) seekAttempts=0\n        const direction=Math.sign(page-current)\n        const targets=buttons.filter(b=>{\n          const n=Number(text(b))\n          return n>0 && (n-current)*direction>0 && (page-n)*direction>=0\n        }).sort((a,b)=>Math.abs(Number(text(a))-page)-Math.abs(Number(text(b))-page))\n        if (targets.length && seekAttempts<2) {\n          seekAttempts++\n          seekFrom=current\n          seekTime=now\n          targets[0].click()\n        }\n      } else if (items.length && rightPage && now-advanced>=240) {\n        const batch = items.map(readRow)\n        // A page number may change before its links. Never count a stale\n        // page twice, or accept another series from a recommendation card.\n        const ids = new Set(batch.map(r=>r?.id))\n        if (batch.some(r=>!r)) reason='links'\n        else if(ids.size!==items.length || batch.some(r=>seen.has(r.id))) reason='repeated'\n        else {\n          if (range) {\n            if (total && total!==Number(range[3])) return finish('changed')\n            total=Number(range[3])\n          }\n          for (const r of batch) { rows.push(r); seen.add(r.id) }\n          offset=end\n          if (total ? offset===total : !next && !numbered) return finish()\n          page++\n          // Hand verified links to Paperback regularly instead of waiting for\n          // a large title to finish inside one temporary WebView.\n          if (now-started>=6800 || rows.length>=limit || !(next||numbered)) return finish(null,page)\n          advanced=now\n          clicked=page-1\n          retried=false\n          const button=numbered||next\n          button.click()\n        }\n      } else if (clicked && !retried && current===clicked && now-advanced>1800) {\n        // Select an exact page only. Repeating a late Next click can skip it.\n        const target = buttons.find(b=>text(b)===String(page))\n        retried=true\n        if (target) target.click()\n      }\n    }\n    if (now-advanced > (rows.length ? 3400 : 7600)) {\n      if (rows.length) return finish(null,page)\n      if (!sawItems) return finish(panel || offset ? 'blank' : 'missing')\n      return finish(reason||'range')\n    }\n    await new Promise(resolve=>setTimeout(resolve,120))\n  }\n}\n)";
+// SPDX-License-Identifier: GPL-3.0-only
+// Store only verified release metadata. No page images, HTML, WebView
+// cookies, or reader responses are part of these local checkpoints.
+const chapterMaps=new Map(), loading=new Map()
+const legacyChapters=base.captureChapters.bind(base)
+const maxChapterRows=20000, maxLists=6, freshIndex=6*3600000
+function releasePath(url,hid,id) {
+  if(typeof url!=='string' || typeof id!=='string') return false
+  const m=/^\/title\/([A-Za-z0-9][A-Za-z0-9._~+()@%-]*)\/(\d+)-chapter-[A-Za-z0-9._~+()@%-]+$/.exec(url)
+  return !!m && m[1].split('-')[0]===hid && m[2]===id && !/%(?:2f|5c|3f|23|25)/i.test(url)
+}
+function validReleases(rows,hid,seen=new Set()) {
+  return Array.isArray(rows) && rows.length>0 && rows.every(r=>{
+    if(!releasePath(r?.url,hid,r?.id) || !Number.isFinite(r.number) || seen.has(r.id)) return false
+    seen.add(r.id)
+    return true
+  })
+}
+function chapterIndex(hid) {
+  try {
+    const entry=stored('index.'+hid,null)
+    if(!entry || !Number.isFinite(entry.at) || entry.at<Date.now()-freshIndex || !Array.isArray(entry.rows) ||
+       entry.rows.length>maxChapterRows || !Number.isSafeInteger(entry.total) ||
+       (entry.total!==0 && entry.total<entry.rows.length) || !Number.isSafeInteger(entry.next) ||
+       entry.next<0 || entry.next>entry.rows.length+1 ||
+       (entry.next===0)!==(entry.rows.length===entry.total)) return
+    const rows=entry.rows.map(([id,number,url,name,language,volume,team,isOfficial,createdAtFormatted])=>
+      ({id,number,url,name,language,volume,group:{name:team},isOfficial,createdAtFormatted}))
+    if(validReleases(rows,hid)) return {...entry,rows}
+  } catch {}
+}
+function storeIndex(hid,total,next,rows) {
+  if(!rows.length || rows.length>maxChapterRows) return
+  try {
+    const saved={at:Date.now(),total,next:next||0,rows:rows.map(r=>[
+      r.id,r.number,r.url,r.name,r.language,r.volume,r.group?.name,r.isOfficial,r.createdAtFormatted
+    ])}
+    const other=stored('indexes',[]).filter(item=>item.id!==hid)
+    const keep=[{id:hid,n:rows.length}]
+    let n=rows.length
+    save('index.'+hid,saved)
+    for(const item of other) {
+      if(keep.length<maxLists && n+item.n<=maxChapterRows) { keep.push(item); n+=item.n }
+      else save('index.'+item.id,null)
+    }
+    save('indexes',keep)
+  } catch { /* storage limits must not block access to the current list */ }
+}
+function clearIndexes() {
+  for(const item of stored('indexes',[])) save('index.'+item.id,null)
+  save('indexes',[])
+}
+function readView(view) {
+  let result=view?.result
+  for(let i=0;i<2 && typeof result==='string';i++) {
+    try { result=JSON.parse(result) } catch { return {issue:'bridge'} }
+  }
+  return result && Array.isArray(result.rows) ? result : {issue:'bridge'}
+}
+function chapterProblem(issue,page) {
+  const hints={
+    bridge:'Paperback returned no chapter data from its web view.',
+    blank:'Comix displayed no chapter links in Paperback.',
+    missing:'The Comix chapter panel did not appear.',
+    range:'Comix did not display the requested chapter range.',
+    links:'Comix displayed unexpected chapter links.',
+    repeated:'Comix repeated an earlier chapter list.',
+    changed:'The Comix release count changed during loading.'
+  }
+  return Error((hints[issue]||'Comix returned an incomplete chapter list.')+' Page '+page+
+    '. Open Comix in source settings to check the site, then refresh chapters.')
+}
+function checkChapterAccess(status,issue) {
+  if(status===429 || issue==='limited') throw Error('Comix has temporarily limited requests (429). Wait a few minutes before refreshing chapters.')
+  if(issue==='verification') throw Error('Comix needs website verification. In ComixTo Plus settings tap Open Comix, finish the check, then refresh chapters.')
+  if(status===403) throw Error('Comix denied access (403). Use Open Comix in settings to check this title, then refresh chapters.')
+}
+
+// Use only public chapter anchors. If the first view is empty, try the
+// explicit first page once with the full stylesheet and earlier observation.
+async function chapterBatch(url,hid,page,total,rows,userAgent,retry,limit,state) {
+  const [res,data]=await Application.scheduleRequest({url,method:'GET'})
+  checkChapterAccess(res.status)
+  if(res.status>=500) return {issue:'server',status:res.status}
+  if(res.status<200 || res.status>=300) throw Error('Comix could not load chapter page '+page+' (HTTP '+res.status+').')
+  if(state?.done) throw chapterProblem('bridge',page)
+  let html=Application.arrayBufferToUTF8String(data)
+  if(/<title[^>]*>\s*(?:just a moment|performing security verification)/i.test(html)) checkChapterAccess(200,'verification')
+  // Any prior page may be briefly rendered while the page counter advances.
+  // Keep the injected script small even when the list spans thousands of
+  // releases. The extension additionally validates against the complete set.
+  const prior=rows.length<=160 ? rows : rows.slice(0,20).concat(rows.slice(-140))
+  const args=[hid,page,rows.length,total,prior.map(r=>r.id),limit]
+  const call=chapterView+'(...'+JSON.stringify(args)+')'
+  let inject='return '+call
+  if(retry && /<head\b[^>]*>/i.test(html)) {
+    html=html.replace(/<head\b[^>]*>/i,head=>head+'<script>window.__plusList='+call+'</script>')
+    inject='return window.__plusList'
+  }
+  const view=await Application.executeInWebView({
+    source:{html,baseUrl:url,loadCSS:retry,loadImages:false,userAgent},
+    inject,storage:{cookies:cookieJar.cookiesForUrl(url)}
+  })
+  if(state?.done) throw chapterProblem('bridge',page)
+  const result=readView(view)
+  checkChapterAccess(200,result.issue)
+  return result
+}
+
+// A second, independent reader is available in the original 0.9 source.
+// Only accept URLs that identify this exact series and release.
+async function originalList(url,hid) {
+  const rows=await legacyChapters(url)
+  if(!Array.isArray(rows)) return []
+  const clean=rows.map(r=>({
+    id:String(r?.id),number:r?.number===null || r?.number===''?NaN:Number(r?.number),
+    url:String(r?.url||'').replace(/^https:\/\/comix\.li\//,'/').replace(/\/$/,''),
+    name:r?.name,group:r?.group,isOfficial:r?.isOfficial,createdAtFormatted:r?.createdAtFormatted,
+    language:r?.language,volume:r?.volume
+  }))
+  return validReleases(clean,hid)?clean:[]
+}
+
+base.captureChapters=async pageUrl=>{
+  const path=/^https:\/\/comix\.li\/title\/([^/?#]+)$/.exec(pageUrl)
+  if(!path) throw Error('Open this Comix title again from Search.')
+  const hid=plainId(path[1]).split('-')[0]
+  const state=loading.get(hid)||loading.get(path[1])
+  const userAgent=await Application.getDefaultUserAgent()
+  const started=Date.now()
+  const saved=chapterIndex(hid)
+  let rows=saved?.next?saved.rows.slice():[], page=saved?.next||1
+  let total=saved?.next?saved.total:0, seen=new Set(rows.map(r=>r.id))
+  let retry=false, restarted=false, batches=0
+  function visible(list,notice) {
+    if(state) state.notice=notice
+    return list
+  }
+  function partial() {
+    const label='Partial list · '+rows.length+(total?' of '+total:'')+' releases · Refresh Chapters for more'
+    // A short refresh should not remove known chapters from a complete index.
+    if(saved && !saved.next && saved.rows.length>rows.length)
+      return visible(saved.rows,'Saved list · Refresh Chapters for updates')
+    return visible(rows,label)
+  }
+  for (;;) {
+    const url=pageUrl+(retry?(page===1?'?page=1':''):page===1?'':'?page='+page)
+    const probe=page===1 && saved && !saved.next && !restarted
+    const result=await chapterBatch(url,hid,page,total,rows,userAgent,retry,probe?1:120,state)
+    const reason=result.issue
+    if(reason==='empty') throw Error('Comix has no chapters listed for this title. Check the series in Open Comix.')
+    if(reason==='blank' || reason==='bridge' || reason==='missing' || reason==='range' || reason==='server') {
+      if(!retry && reason!=='server') { retry=true; continue }
+      if(rows.length) return partial()
+      if(saved && !saved.next) return visible(saved.rows,'Saved list · Refresh Chapters for updates')
+      if(reason==='server') throw Error('Comix could not load chapter page '+page+' (HTTP '+result.status+').')
+      if(page===1 && reason!=='range') {
+        const fallback=await originalList(pageUrl,hid)
+        if(fallback.length) return visible(fallback,'Alternate list · Refresh Chapters to check for more')
+      }
+      throw chapterProblem(reason,page)
+    }
+    if(reason==='changed' || (total && result.total!==total)) {
+      if(!restarted) {
+        rows=[]; seen=new Set(); page=1; total=0; retry=false; restarted=true
+        continue
+      }
+      throw chapterProblem('changed',result.page||page)
+    }
+    if(reason) throw chapterProblem(reason,result.page||page)
+    retry=false
+    if(!validReleases(result.rows,hid,seen)) throw chapterProblem('links',page)
+    total=result.total
+    if(!Number.isSafeInteger(total) || total<0) throw chapterProblem('range',page)
+    const size=rows.length+result.rows.length
+    const next=result.next
+    if(next!=null && (!Number.isSafeInteger(next) || next<=page || next>page+result.rows.length ||
+      (total && size>=total))) throw chapterProblem('range',page)
+    if(next==null && total && total!==size) throw chapterProblem('range',result.page||page)
+    if(probe && total===saved.total && result.rows.every((r,i)=>r.id===saved.rows[i]?.id))
+      return visible(saved.rows)
+    rows.push(...result.rows)
+    if(state) state.progress=rows.length
+    if(next==null) {
+      storeIndex(hid,total||rows.length,0,rows)
+      return visible(rows)
+    }
+    page=next
+    batches++
+    storeIndex(hid,total,page,rows)
+    // Large titles can span hundreds of pages. Let Paperback show real links
+    // now. A subsequent refresh continues at the next verified offset.
+    if(batches>=4 || Date.now()-started>=16000) return partial()
+  }
+}
+
 // SPDX-License-Identifier: GPL-3.0-only
 // The stock 0.9 source handles browsing, site requests and reading. The Plus
 // layer handles Paperback IDs, translation selection and local settings.
@@ -977,6 +1173,9 @@ function settings(page,userAgent) {
       page.link('for_you','For You',pickSettings)
     ],'Choose favorite genres, rate suggestions or restore hidden titles.'),
     verificationSettings(page,userAgent),
+    section('chapterIndex','Chapter lists',[
+      page.button('clear_lists','Clear saved chapter lists',clearIndexes)
+    ],'Partial list means more releases are available. Refresh Chapters to continue. Clearing saved lists restarts the next refresh and keeps your library and group choices.'),
     translationSection(page),
     section('versions','Chapter Versions',[
       toggle('one','One Version Only'), toggle('dedupe','Remove Duplicate Chapters'),
@@ -1088,76 +1287,6 @@ base.getMangaDetails = async id => {
   return { ...result, mangaId:id, mangaInfo:withAbout(id,original) }
 }
 
-const chapterMaps = new Map(), loading = new Map()
-// Title pages render their chapter links even when the old list callback
-// supplies nothing. Return text across the iOS bridge just as Browse does.
-const legacyChapters=base.captureChapters.bind(base)
-base.captureChapters=async pageUrl=>{
-  const path=/^https:\/\/comix\.li\/title\/([^/?#]+)$/.exec(pageUrl)
-  if (!path) throw Error('Open this Comix title again from Search.')
-  const hid=plainId(path[1].split('-')[0])
-  const state=loading.get(hid)
-  const userAgent=await Application.getDefaultUserAgent()
-  const releases=[], seen=new Set()
-  const verify=()=>Error('Comix needs website verification. In ComixTo Plus settings tap Open Comix, finish the check, then refresh chapters.')
-  const incomplete=pg=>Error('Comix chapter list incomplete on page '+pg+'. Refresh Chapters to try again.')
-  let page=1, total=0, recovering=false
-  for (;;) {
-    const url=pageUrl+(page===1 || recovering?'':'?page='+page)
-    const [res,data]=await Application.scheduleRequest({url,method:'GET'})
-    if (res.status===429) throw Error('Comix has temporarily limited requests (429). Wait a few minutes before refreshing chapters.')
-    if (res.status===403) throw Error('Comix denied access (403). Use Open Comix in settings to check this title, then refresh chapters.')
-    if (res.status<200 || res.status>=300) throw Error('Comix could not load chapter page '+page+' (HTTP '+res.status+').')
-    if (state?.done) throw incomplete(page)
-    const html=Application.arrayBufferToUTF8String(data)
-    if (/<title[^>]*>\s*(?:just a moment|performing security verification)/i.test(html)) throw verify()
-    // A resumed view can briefly show links from any earlier page.
-    const args=[hid,page,releases.length,total,Array.from(seen)]
-    const view=await Application.executeInWebView({
-      source:{html,baseUrl:url,loadCSS:true,loadImages:false,userAgent},
-      inject:'return '+chapterView+'(...'+JSON.stringify(args)+')',
-      storage:{cookies:cookieJar.cookiesForUrl(url)}
-    })
-    if (state?.done) throw incomplete(page)
-    let result=view?.result
-    if (typeof result==='string') {
-      try { result=JSON.parse(result) } catch { throw incomplete(page) }
-    }
-    if (result?.issue==='verification') throw verify()
-    if (result?.issue==='empty') throw Error('Comix has no chapters listed for this title. Check the series in Open Comix.')
-    if (page===1 && result?.issue==='missing') {
-      // Older site layouts may still supply the original source's chapter list.
-      return legacyChapters(pageUrl)
-    }
-    // If a direct resume never displayed the list, load the base title once.
-    // The WebView still needs to find and verify the same page and offset.
-    if (page>1 && result?.issue==='blank' && !recovering) {
-      recovering=true
-      continue
-    }
-    recovering=false
-    if (result?.issue || !Array.isArray(result?.rows) || !result.rows.length) throw incomplete(page)
-    if (total && total!==result.total) throw incomplete(page)
-    total=result.total
-    if (!Number.isSafeInteger(total) || total<0) throw incomplete(page)
-    for (const r of result.rows) {
-      const m=/^\/title\/([^/]+)\/(\d+)-chapter-[^/?#]+$/.exec(r?.url)
-      if (!m || m[1].split('-')[0]!==hid || m[2]!==r.id || seen.has(r.id) ||
-          !Number.isFinite(r.number)) throw incomplete(page)
-      seen.add(r.id)
-      releases.push(r)
-    }
-    if (!result.next) {
-      if (total && total!==releases.length) throw incomplete(page)
-      return releases
-    }
-    if (!Number.isSafeInteger(result.next) || result.next<=page ||
-        result.next>page+result.rows.length || (total && releases.length>=total)) throw incomplete(page)
-    page=result.next
-    if (state) state.progress=releases.length
-  }
-}
-
 async function loadReleases(manga) {
   const id = plainId(manga.mangaId)
   if (loading.has(id)) return loading.get(id).promise
@@ -1187,6 +1316,7 @@ async function loadReleases(manga) {
       entries.set(row.id, { row, raw })
     }
     if (!entries.size && rows.length) throw Error('Unexpected Comix chapter links. Refresh Chapters.')
+    entries.notice=state.notice
     chapterMaps.delete(id)
     chapterMaps.set(id,entries)
     if (chapterMaps.size > 8) chapterMaps.delete(chapterMaps.keys().next().value)
@@ -1207,23 +1337,31 @@ base.getChapters = async manga => {
   const listed = new Set(names(option('names')).map(normalized))
   const active = !listed.size || filter === 'off' ? rows :
     rows.filter(row => listed.has(normalized(row.group)) === (filter === 'allow'))
+  if(!active.length && entries.notice)
+    throw Error('Your group filter hides every release loaded so far. '+entries.notice)
   const rule = ruleFor(id)
   const winners = chooseChapters(active,{
     one:option('one'), dedupe:option('dedupe'), bridge:option('bridge'),
     follow:option('follow'), all:rule.all, priority:[...rule.picks.filter(Boolean),...names(option('order'))],
     last:stored('last',[]).filter(r => r.id === id).map(r => [r.lang,r.group])
   })
-  return winners.map(row => {
+  return winners.map((row,i) => {
     const { raw } = entries.get(row.id)
+    const notice=(i===0 || i===winners.length-1) ? entries.notice : undefined
+    const title=[raw.plusTitle,notice].filter(Boolean).join(' · ') || undefined
     return { chapterId:row.id, sourceManga:manga, langCode:row.langCode, chapNum:row.chapNum,
-      title:raw.plusTitle || undefined, version:groupName(row.group), volume:row.volume ?? 0,
+      additionalInfo:{comixPath:raw.chapterId}, title, version:groupName(row.group), volume:row.volume ?? 0,
       publishDate:raw.publishDate, sortingIndex:row.chapNum }
   })
 }
 base.getChapterDetails = async chapter => {
   const id = plainId(chapter.sourceManga.mangaId), cid = String(chapter.chapterId)
-  // Rebuild the URL map when the app opens a saved chapter in a new process.
-  const result = chapterMaps.get(id)?.get(cid) || (await loadReleases(chapter.sourceManga)).get(cid)
+  // A saved chapter in Paperback can open without rebuilding a long index.
+  // Treat its stored path as untrusted and check the title and release again.
+  const path=chapter.additionalInfo?.comixPath
+  const direct=typeof path==='string' && releasePath('/'+path,id.split('-')[0],cid) ?
+    {raw:{chapterId:path},row:{langCode:language(chapter.langCode),group:chapter.version}} : null
+  const result = chapterMaps.get(id)?.get(cid) || direct || (await loadReleases(chapter.sourceManga)).get(cid)
   if (!result) throw Error('That upload is no longer listed. Refresh Chapters to find another version.')
   const details = await stock.details({ ...chapter, chapterId:result.raw.chapterId })
   if (details.pages?.length && option('follow')) {
