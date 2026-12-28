@@ -10,7 +10,7 @@ const write = (file,data) => writeFileSync(file,data)
 const json = obj => JSON.stringify(obj,null,2)+'\n'
 const repo = 'https://condufunder.github.io/Condu-Extensions'
 const name = 'Condu’s Extensions'
-const comicVersion = '2.1.1', readerVersion = '2.0.1'
+const comicVersion = '2.1.2', readerVersion = '2.0.1'
 const author = {name:'Condufunder',github:'https://github.com/Condufunder'}
 const sources = [
   {name:'ComixTo Plus',description:'Choose chapter groups, translate descriptions, see alternate titles and browse new series.',
@@ -21,7 +21,7 @@ const sources = [
    badges:[{label:'Novel',backgroundColor:'#34745B',textColor:'#FFFFFF'}],developers:[author],id:'RanobesReader'}
 ]
 const manifest = {
-  buildTime:'2026-12-27T18:59:41.000Z',
+  buildTime:'2026-12-28T05:10:00.000Z',
   builtWith:{toolchain:'1.0.0-alpha.95',types:'1.0.0-alpha.95'},
   repository:{name,description:'Comics and light novels for Paperback 0.9.'},sources
 }
@@ -50,17 +50,20 @@ function once(str,pattern,value) {
   return str.slice(0,index)+value+str.slice(index+pattern.length)
 }
 const forms = read('forms.js')
-const banner = version => '// Condufunder | Paperback 0.9 | '+version+' | adapted 2026-12-27 | GPL-3.0-only\n'
+const banner = version => '// Condufunder | Paperback 0.9 | '+version+' | adapted '+(version===comicVersion?'2026-12-28':'2026-12-27')+' | GPL-3.0-only\n'
 const comment = text => '/*\n'+text.replaceAll('*/','* /')+'\n*/\n'
-// Extend only the fields returned to the reader. Retain stock network behavior.
+// Keep the original mapping and expose the release metadata to Plus.
 const comix = once(comic,'version:l,volume:0,chapNum:a.number,publishDate:this.parseRelativeDate(a.createdAtFormatted??``),langCode:`🇬🇧`',
  'version:l,plusId:String(a.id),plusTitle:a.name,plusGroup:a.group?.name?.trim()||(a.isOfficial?"Official":""),volume:a.volume||void 0,chapNum:a.number,publishDate:this.parseRelativeDate(a.createdAtFormatted??``),langCode:a.language||"en"')
+const chapterView='('+read('ComixToPlus/chapter-list.js')+')'
+new Script(chapterView)
 const c = [
   banner(comicVersion)+'// Comix by Nicartjay and keiyoushi, with Plus chapter selection and settings.',
   comment(read('ComixToPlus/NOTICE.txt')),comix,
   'source=(function(base){\n"use strict";',forms,
   read('ComixToPlus/chapters.mjs').replace(/^export function /gm,'function '),
   read('ComixToPlus/translations.js'),
+  'const chapterView='+JSON.stringify(chapterView)+';',
   read('ComixToPlus/plus.js'),'})(source.Comix);'
 ].join('\n')
 // Keep the 0.9 search form, network client, verification screen and parser.

@@ -718,3 +718,185 @@ test('a failed provider preserves About and supports an explicit language and re
   await source.getMangaDetails(card.id)
   assert.equal(requests.length,3)
 })
+
+// Run the bundled chapter reader against a changing DOM, without any site
+// scripts or JSON.parse hooks. Use the bundle's own Cheerio for selectors.
+const titleSlug='abc12-test-title'
+const titlePath='title/'+titleSlug
+const release=(id,n,group='',name='',opts={})=>
+  '<li class="mchap-item"><div class="mchap-row" '+(opts.lang?'data-lang="'+opts.lang+'"':'')+'>'+
+  '<a class="mchap-row__primary" href="'+(opts.url||'/'+titlePath+'/'+id+'-chapter-'+n)+'">'+
+  (opts.vol?'<span class="mchap-row__vol">Vol.'+opts.vol+'</span>':'')+
+  '<span class="mchap-row__ch">Ch.'+n+'</span>'+
+  (name?'<span class="mchap-row__title">'+name+'</span>':'')+'</a>'+
+  '<div class="mchap-row__secondary">'+(group?'<a class="mchap-row__group'+
+  (group==='Official'?' is-official':'')+'"><span>'+group+'</span></a>':'')+
+  '<span class="mchap-row__time">1yr ago</span></div></div></li>'
+function listHtml(rows,pg=1,total=rows.length,pageSize=20) {
+  const from=(pg-1)*pageSize+1
+  const pages=Math.ceil(total/pageSize)
+  return '<section class="mpage__chapters"><h2>Chapters</h2><ul class="mchap-list">'+rows.join('')+'</ul>'+
+    (pages>1?'<div class="mchap-foot"><span class="mchap-foot__hint">Showing '+from+' to '+
+    Math.min(pg*pageSize,total)+' of '+total+' items</span><nav class="npager" aria-label="Pagination">'+
+    '<button class="npager__num is-active" aria-current="page">'+pg+'</button>'+
+    (pg<pages?'<button class="npager__num">'+(pg+1)+'</button>':'')+
+    (pg+4<pages?'<button aria-label="Next page"></button>':'')+
+    '</nav></div>':'')+'</section>'
+}
+async function chapterSite(pages,options={}) {
+  const calls=[],clicks=[],views=[]
+  let html='',now=0
+  const dom=run(comic,{},new Map(),{scheduleRequest:async()=>[{status:200},ab(html)]}).source
+  const trees=await Promise.all(pages.map(page=>{
+    html='<html><body>'+page+'</body></html>'
+    return dom.fetchCheerio({})
+  }))
+  const app=run(comic,{},new Map(),{
+    scheduleRequest:async request=>{
+      calls.push(request.url)
+      return [{status:options.status||200,headers:{}},ab(options.html||'<html><body><main></main></body></html>')]
+    },
+    executeInWebView:async view=>{
+      views.push(view)
+      let current=Number(new URL(view.source.baseUrl).searchParams.get('page')||1)
+      let changeAt=0
+      function adapt(el){
+        if(!el.length)return null
+        return {
+          textContent:el.text(),innerText:el.text(),disabled:el.attr('disabled')!==undefined,
+          getAttribute:name=>el.attr(name)??null,
+          querySelector:s=>adapt(el.find(s).first()),
+          querySelectorAll:s=>el.find(s).toArray().map(n=>adapt(trees[current-1](n))),
+          scrollIntoView(){},
+          click(){
+            assert.equal(el[0].name,'button')
+            assert.ok(el.text()===String(current+1)||el.attr('aria-label')==='Next page')
+            clicks.push(current)
+            if(options.stall===current||(options.dropFirst && clicks.length===1))return
+            changeAt=now+(options.delay||180)
+          }
+        }
+      }
+      const document={
+        title:options.title||'Test title',
+        querySelector:s=>adapt(trees[current-1](s).first()),
+        querySelectorAll:s=>trees[current-1](s).toArray().map(n=>adapt(trees[current-1](n)))
+      }
+      const ctx={document,URL,location:new URL(view.source.baseUrl),Date:{now:()=>now},
+        setTimeout(fn,ms){
+          assert.ok(ms>0)
+          now+=ms
+          assert.ok(now<130000,'unbounded chapter wait')
+          if(changeAt&&now>=changeAt){current++;changeAt=0}
+          queueMicrotask(fn)
+        }}
+      ctx.window=ctx
+      const result=await vm.runInNewContext('(async()=>{'+view.inject+'})()',ctx,{timeout:1000})
+      return {result}
+    }
+  })
+  app.source.fetchBrowse=async()=>({mangas:[{mangaId:titleSlug,title:'Test title'}]})
+  const manga=(await app.source.getSearchResults({title:'Test title'})).items[0]
+  return {...app,manga,calls,clicks,views}
+}
+test('Comix reads rendered links, keeps the prologue, decimals, names and release IDs, and ignores recommendations',async()=>{
+  const html=listHtml([release(4000096,96),release(3000096,96,'Team A'),
+    release(4000087,87,'Official','Example'),release(3000011,'1.1'),release(3000000,0,'Team B','Prologue')])+
+    '<aside>'+release(900,123,'Other')+'</aside>'
+  const {source,manga,calls,views}=await chapterSite([html])
+  const rows=await source.getChapters(manga)
+  assert.deepEqual(values(rows),['3000096','4000087','3000011','3000000'])
+  assert.deepEqual(Array.from(rows,r=>r.chapNum),[96,87,1.1,0])
+  assert.equal(rows[1].title,'Example')
+  assert.equal(rows[1].version,'Official')
+  assert.equal(rows.at(-1).title,'Prologue')
+  assert.ok(rows[0].publishDate.getTime()>0)
+  assert.deepEqual(calls,[comixHome+titlePath])
+  assert.equal(views.length,1)
+  assert.equal(views[0].source.userAgent,'Test')
+  source.capturePages=async url=>{
+    assert.equal(url,comixHome+titlePath+'/3000000-chapter-0')
+    return {items:[{url:'https://example.invalid/test.png'}]}
+  }
+  await source.getChapterDetails(rows.at(-1))
+})
+test('21 pages and 418 releases, including a group split across pages and a missed click',async()=>{
+  // Real page boundaries with synthetic titles, groups and IDs. Ch. 87
+  // straddles pages 1 and 2. The final page has a fractional chapter and 0.
+  const counts=[[2,9],[3,4],[4,47],[5,21],[4,1],[5,3],[6,3],[7,7],[1,1],[7,1],[1,1]]
+    .flatMap(([count,repetitions])=>Array(repetitions).fill(count))
+  const numbers=[...Array.from({length:95},(_,i)=>96-i),1.1,1,0]
+  const rows=counts.flatMap((count,i)=>Array.from({length:count},(_,j)=>
+    release(900000+i*10+j,numbers[i],j?'Group '+j:'')))
+  assert.equal(rows.length,418)
+  rows[19]=release(4000087,87,'Official','Example')
+  rows[20]=release(3000087,87,'Team A')
+  rows[417]=release(3000000,0,'Team B','Prologue')
+  const pages=Array.from({length:21},(_,i)=>listHtml(rows.slice(i*20,i*20+20),i+1,418))
+  const {source,manga,calls,clicks,change}=await chapterSite(pages,{dropFirst:true})
+  await change(await source.getSettingsForm(),'order','Team A > Official')
+  const out=await source.getChapters(manga)
+  assert.equal(out.length,98)
+  assert.deepEqual(Array.from(out,r=>r.chapNum),numbers)
+  assert.equal(out.find(r=>r.chapNum===87).chapterId,'3000087')
+  assert.equal(out.at(-1).chapterId,'3000000')
+  assert.equal(clicks.length,21)
+  assert.equal(calls.length,1)
+  const form=await source.getSettingsForm()
+  await change(form,'one',false)
+  await change(form,'dedupe',false)
+  assert.equal(new Set(values(await source.getChapters(manga))).size,418)
+})
+test('long lists resume at the next page after a WebView batch, without gaps',async()=>{
+  const pages=Array.from({length:30},(_,i)=>listHtml([release(101+i,30-i)],i+1,30,1))
+  const {source,manga,calls}=await chapterSite(pages,{delay:900})
+  const out=await source.getChapters(manga)
+  assert.deepEqual(Array.from(out,r=>r.chapNum),Array.from({length:30},(_,i)=>30-i))
+  assert.equal(calls.length,2)
+  assert.match(calls[1],/\?page=1[5-9]$/)
+})
+test('a stuck Next control can resume on the exact page without losing earlier releases',async()=>{
+  const {source,manga,calls}=await chapterSite([
+    listHtml([release(201,2)],1,2,1),listHtml([release(202,1)],2,2,1)
+  ],{stall:1})
+  assert.deepEqual(values(await source.getChapters(manga)),['201','202'])
+  assert.deepEqual(calls,[comixHome+titlePath,comixHome+titlePath+'?page=2'])
+})
+test('a repeated list and links to another title or site cannot produce a partial list',async()=>{
+  for (const second of [release(201,2),release(202,1,'','',{url:'/title/def34-test-remake/202-chapter-1'}),
+    release(202,1,'','',{url:'https://other.invalid/'+titlePath+'/202-chapter-1'})]){
+    const {source,manga,calls}=await chapterSite([listHtml([release(201,2)],1,2,1),listHtml([second],2,2,1)])
+    await assert.rejects(source.getChapters(manga),/incomplete|unexpected/i)
+    assert.ok(calls.length<=2)
+  }
+})
+test('rendered language and volume markers still separate releases',async()=>{
+  const {source,manga}=await chapterSite([listHtml([release(31,1,'A','',{vol:1}),
+    release(32,1,'A','',{vol:2}),release(33,1,'B','',{vol:1,lang:'es'})])])
+  const out=await source.getChapters(manga)
+  assert.deepEqual(Array.from(out,r=>[r.volume,r.langCode]),[[1,'en'],[2,'en'],[1,'es']])
+})
+test('distinguishes a site check, rate limit and a legitimate empty chapter list',async()=>{
+  for(const [html,opts,error] of [
+    ['<main>Performing security verification</main>',{title:'Just a moment...'},/verification|Cloudflare/i],
+    ['',{status:429},/429|too many|rate limit/i],
+    ['<section class="mpage__chapters">No chapters found</section>',{},/no chapters (listed|published|available)|lists no chapters/i]
+  ]){
+    const {source,manga,calls}=await chapterSite([html],opts)
+    await assert.rejects(source.getChapters(manga),error)
+    assert.equal(calls.length,1)
+  }
+})
+test('an interrupted refresh leaves the previously verified release map usable',async()=>{
+  const {source,manga,calls}=await chapterSite([listHtml([release(101,1)])])
+  const [chapter]=await source.getChapters(manga)
+  source.captureChapters=async()=>{throw Error('incomplete')}
+  await assert.rejects(source.getChapters(manga),/incomplete/)
+  source.capturePages=async url=>{
+    assert.equal(url,comixHome+titlePath+'/101-chapter-1')
+    return {items:[{url:'https://example.invalid/page.png'}]}
+  }
+  const details=await source.getChapterDetails(chapter)
+  assert.equal(details.id,'101')
+  assert.equal(calls.length,1)
+})
