@@ -3,12 +3,16 @@
 // site can render rows without calling JSON.parse in the main page context.
 async function readComixChapters(hid, page, offset, total, previous, limit, backWidth) {
   const rows = [], seen = new Set(previous)
-  const step = backWidth ? -1 : 1
-  let width
+  let width, newest, triedSort=false
   const started = Date.now()
   let advanced = started, clicked = 0, retried = false, scrolled = false
   let seekFrom = 0, seekTime = 0, seekAttempts = 0, sawItems = false, reason
-  const finish = (issue, next) => JSON.stringify({rows, total, issue, next, page, width})
+  // An ascending page is not an exact mirror of a descending page. In
+  // particular, releases for one chapter may straddle a page boundary.
+  // Keep these links separate from the normal newest-first cursor.
+  const finish = (issue, next) => JSON.stringify(newest ?
+    {rows:newest,early:backWidth?rows:rows.slice().reverse(),total,issue,next:2,page:1,width} :
+    {rows,total,issue,next,page,width})
   const text = el => (el?.textContent || '').replace(/\s+/g, ' ').trim()
   const number = str => {
     const match = str.match(/-?\d+(?:\.\d+)?/)
@@ -61,6 +65,9 @@ async function readComixChapters(hid, page, offset, total, previous, limit, back
       const buttons = Array.from(footer?.querySelectorAll('button') || []).filter(b => !b.disabled)
       const label = b => b.getAttribute('aria-label') || b.getAttribute('title') || text(b)
       const last = buttons.find(b => /^last\b/i.test(label(b)))
+      const sort = panel.querySelector('.mchap-toolbar__sort button[aria-pressed="true"][title^="Sort by chapter"]')
+      const ascending = sort?.getAttribute('title')==='Sort by chapter (asc)'
+      const step = backWidth ? -1 : 1
       const numbered = buttons.find(b => text(b) === String(page+step))
       const directionLabel = backWidth ? /^previous\b/i : /^next\b/i
       const next = buttons.find(b => directionLabel.test(label(b)))
@@ -73,11 +80,18 @@ async function readComixChapters(hid, page, offset, total, previous, limit, back
         Number(range[1])===start+1 && Number(range[2])===start+items.length &&
           start+items.length<=Number(range[3]) && (!backWidth || Number(range[2])===Math.min(page*backWidth,total))
         : !backWidth)
-      if (!items.length && !offset && now-started>1200 &&
+      if (!items.length && !offset && !newest && now-started>1200 &&
           /\bno chapters? (?:found|available|yet)|\b0 chapters\b/i.test(text(panel))) return finish('empty')
       if (!items.length && /\btoo many requests\b|\brate limited\b/i.test(text(panel))) return finish('limited')
       if(items.length && !rightPage) reason='range'
 
+      if (newest && !backWidth && !rows.length && !ascending && now-advanced>=1800) {
+        // A click can be ignored during hydration. If the first page
+        // stayed put, try the Last button without opening a new view.
+        if (sort?.getAttribute('title')!=='Sort by chapter (desc)') return finish()
+        newest=undefined
+        seen.clear()
+      }
       // A resumed WebView can display page 1 even with ?page=6 in the URL.
       // Seek using absolute button labels and verify the range before reading.
       // On narrow layouts the target may be several button windows away.
@@ -101,21 +115,47 @@ async function readComixChapters(hid, page, offset, total, previous, limit, back
           seekTime=now
           target.click()
         }
-      } else if (items.length && rightPage && now-advanced>=240) {
+      } else if (items.length && rightPage && now-advanced>=240 &&
+          (!newest || (range && (backWidth ? !ascending : ascending)))) {
         const batch = items.map(readRow)
         // A page number may change before its links. Never count a stale
         // page twice, or accept another series from a recommendation card.
         const ids = new Set(batch.map(r=>r?.id))
         if (batch.some(r=>!r)) reason='links'
         else if(ids.size!==items.length || batch.some(r=>seen.has(r.id))) reason='repeated'
+        else if(newest && !backWidth && (batch.length!==width || batch.some((r,i)=>
+          r.number<(i?batch[i-1]:rows[rows.length-1])?.number || r.number>newest[width-1].number))) reason='range'
         else {
           if (range) total=Number(range[3])
-          if (range && page===1 && !offset && items.length<total &&
+          if (!newest && range && page===1 && !offset && items.length<total &&
               (last || panel.querySelector('.mchap-toolbar__sort'))) width=items.length
           for (const r of batch) seen.add(r.id)
+          // Preserve the latest page, then use the live site's Chapter
+          // sort in *this* view before any Next clicks or new WebViews.
+          // The button can change before the links. seen rejects stale IDs.
+          if (!newest && width && !offset && total>=2*width && limit>=2*width) {
+            if (!triedSort && sort?.getAttribute('title')==='Sort by chapter (desc)' && !sort.disabled) {
+              triedSort=true
+              newest=batch
+              advanced=now
+              sort.click()
+              continue
+            }
+            if (last && !ascending) {
+              newest=batch
+              backWidth=offset=width
+              limit-=width
+              page=Math.ceil(total/width)
+              advanced=seekTime=now
+              seekFrom=seekAttempts=1
+              last.click()
+              continue
+            }
+          }
           if (backWidth) rows.unshift(...batch)
           else rows.push(...batch)
           offset=end
+          if (newest && !backWidth && offset+2*width>Math.min(total,limit)) return finish()
           if (total ? offset===total : !next && !numbered) return finish()
           clicked=page
           page+=step
@@ -134,8 +174,8 @@ async function readComixChapters(hid, page, offset, total, previous, limit, back
         if (target) target.click()
       }
     }
-    if (now-advanced > (rows.length ? 3400 : 7600)) {
-      if (rows.length) return finish(null,page)
+    if (now-advanced > (rows.length || newest ? 3400 : 7600)) {
+      if (rows.length || newest) return finish(null,page)
       if (!sawItems) return finish(panel || offset ? 'blank' : 'missing')
       return finish(reason||'range')
     }

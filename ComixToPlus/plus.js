@@ -180,12 +180,14 @@ function settings(page,userAgent) {
     verificationSettings(page,userAgent),
     readerSettings(page,userAgent),
     section('chapterIndex','Chapter lists',[
+      item('labelRow','list_status','Last list',{isSelectable:false,value:stored('listStatus','None')}),
       page.button('clear_lists','Clear saved chapter lists',()=>{
         clearIndexes()
         if (latestReaderRequest) delete latestReaderRequest.path
         save('readerStatus','None')
+        save('listStatus','None')
       })
-    ],'Partial list means some chapters are still missing. Use Refresh Chapters to fill gaps between the opening and latest chapters. Clearing lists restarts the next refresh and keeps your library and group choices.'),
+    ],'Last list shows whether the last chapter list sent to Paperback included Chapter 1. Filtered means your group filter hid it. If you see Partial list, use Refresh Chapters to fill gaps. Clearing lists keeps your library and group choices.'),
     translationSection(page),
     section('versions','Chapter Versions',[
       toggle('one','One Version Only'), toggle('dedupe','Remove Duplicate Chapters'),
@@ -358,6 +360,12 @@ base.getChapters = async manga => {
   // Mark the gap after filtering and choosing groups. Otherwise the
   // notification could disappear with a discarded duplicate release.
   const gap=winners.findIndex(row=>entries.get(row.id).older)
+  // Keep just the outcome, without the title or the chapter link.
+  const lowest=winners.reduce((n,r)=>Math.min(n,r.chapNum),Infinity)
+  const listStatus=winners.some(r=>r.chapNum===1)?'Ch. 1 included':
+    rows.some(r=>r.chapNum===1)?'Ch. 1 filtered':
+    Number.isFinite(lowest) && lowest>1?'Starts at Ch. '+lowest:'Ch. 1 absent'
+  try { save('listStatus',listStatus) } catch { /* the list is still usable */ }
   return winners.map((row,i) => {
     const { raw } = entries.get(row.id)
     const notice=gap>0 && (i===gap || i===gap-1) ? 'Partial list · Refresh Chapters to fill the gap' :

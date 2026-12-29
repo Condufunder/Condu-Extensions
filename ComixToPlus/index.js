@@ -1,4 +1,4 @@
-// Condufunder | Paperback 0.9 | 2.2.4 | adapted 2026-12-29 | GPL-3.0-only
+// Condufunder | Paperback 0.9 | 2.2.5 | adapted 2026-12-29 | GPL-3.0-only
 // Comix by Nicartjay and keiyoushi, with Plus chapter selection and settings.
 /*
 Copyright 2024 Paperback Community
@@ -824,7 +824,7 @@ function pickSettings(page) {
   return sections
 }
 
-const chapterView="(// SPDX-License-Identifier: GPL-3.0-only\n// Runs inside Paperback's WebView. Read only the title's rendered list. The\n// site can render rows without calling JSON.parse in the main page context.\nasync function readComixChapters(hid, page, offset, total, previous, limit, backWidth) {\n  const rows = [], seen = new Set(previous)\n  const step = backWidth ? -1 : 1\n  let width\n  const started = Date.now()\n  let advanced = started, clicked = 0, retried = false, scrolled = false\n  let seekFrom = 0, seekTime = 0, seekAttempts = 0, sawItems = false, reason\n  const finish = (issue, next) => JSON.stringify({rows, total, issue, next, page, width})\n  const text = el => (el?.textContent || '').replace(/\\s+/g, ' ').trim()\n  const number = str => {\n    const match = str.match(/-?\\d+(?:\\.\\d+)?/)\n    return match ? Number(match[0]) : undefined\n  }\n  function readRow(anchor) {\n    let link\n    try { link = new URL(anchor.getAttribute('href'), 'https://comix.li/') } catch { return }\n    const path = link.pathname.match(/^\\/title\\/([^/]+)\\/(\\d+)-chapter-[^/]+\\/?$/)\n    if (!path || link.origin !== 'https://comix.li' || path[1].split('-')[0] !== hid) return\n    const label = text(anchor.querySelector('.mchap-row__ch'))\n    const num = number(label) ?? number(link.pathname.split('-chapter-').pop())\n    if (!Number.isFinite(num)) return\n    const row=anchor.closest?.('.mchap-row,.mchap-item,li')||anchor\n    const group = row.querySelector('.mchap-row__group')\n    const volume = number(text(row.querySelector('.mchap-row__vol,.mchap-row__volume')))\n    return {\n      id:path[2], url:link.pathname.replace(/\\/$/, ''), number:num, volume,\n      name:text(anchor.querySelector('.mchap-row__title')),\n      language:row.getAttribute('data-lang') || anchor.getAttribute('hreflang') || 'en',\n      group:{name:text(group)}, isOfficial:!!row.querySelector('.mchap-row__group.is-official'),\n      createdAtFormatted:text(row.querySelector('.mchap-row__time'))\n    }\n  }\n\n  // Return completed pages to the extension before a long list can exhaust\n  // one WebView. Never advance an offset until every release has been read.\n  while (true) {\n    const now = Date.now()\n    if (/^just a moment|^performing security verification/i.test(document.title) ||\n        document.querySelector('#challenge-running,#challenge-form')) return finish('verification')\n    const panel = document.querySelector('.mpage__chapters')\n    if (panel && !scrolled) {\n      panel.scrollIntoView?.({block:'start'})\n      scrolled = true\n    }\n    if (panel) {\n      // Some compact views have no desktop row wrappers. Only consider\n      // chapter links within the title's own panel, never related series.\n      const links=Array.from(panel.querySelectorAll('a[href*=\"-chapter-\"]'))\n      // Ignore loading placeholders and count a link rendered for both\n      // compact and expanded layouts only once.\n      const items=Array.from(new Map(links.map(a=>[a.getAttribute('href'),a])).values())\n      if (items.length) sawItems=true\n      const footer = panel.querySelector('.mchap-foot')\n      const hint = text(footer?.querySelector('.mchap-foot__hint')).replace(/,/g,'')\n      const range = hint.match(/(\\d+)\\s*(?:to|[-–])\\s*(\\d+)\\s*(?:of|\\/)\\s*(\\d+)/i)\n      const current = Number(text(footer?.querySelector('[aria-current=\"page\"],.npager__num.is-active'))) ||\n        (range && Number(range[1])===1 ? 1 : 0)\n      const buttons = Array.from(footer?.querySelectorAll('button') || []).filter(b => !b.disabled)\n      const label = b => b.getAttribute('aria-label') || b.getAttribute('title') || text(b)\n      const last = buttons.find(b => /^last\\b/i.test(label(b)))\n      const numbered = buttons.find(b => text(b) === String(page+step))\n      const directionLabel = backWidth ? /^previous\\b/i : /^next\\b/i\n      const next = buttons.find(b => directionLabel.test(label(b)))\n      const end = offset+items.length\n      // On the return trip offset includes both ends. The displayed range\n      // must match the exact page, including a shorter final page.\n      const start = backWidth ? (page-1)*backWidth : offset\n      if (items.length && range && total && Number(range[3])!==total) return finish('changed')\n      const rightPage = (!current || current===page) && (range ?\n        Number(range[1])===start+1 && Number(range[2])===start+items.length &&\n          start+items.length<=Number(range[3]) && (!backWidth || Number(range[2])===Math.min(page*backWidth,total))\n        : !backWidth)\n      if (!items.length && !offset && now-started>1200 &&\n          /\\bno chapters? (?:found|available|yet)|\\b0 chapters\\b/i.test(text(panel))) return finish('empty')\n      if (!items.length && /\\btoo many requests\\b|\\brate limited\\b/i.test(text(panel))) return finish('limited')\n      if(items.length && !rightPage) reason='range'\n\n      // A resumed WebView can display page 1 even with ?page=6 in the URL.\n      // Seek using absolute button labels and verify the range before reading.\n      // On narrow layouts the target may be several button windows away.\n      if (!rows.length && page>1 && current && current!==page && items.length &&\n          now-started>=600 && now-seekTime>=(current===seekFrom ? 1600 : 360)) {\n        if (current!==seekFrom) seekAttempts=0\n        const direction=Math.sign(page-current)\n        const targets=buttons.filter(b=>{\n          const n=Number(text(b))\n          return n>0 && (n-current)*direction>0 && (page-n)*direction>=0\n        }).sort((a,b)=>Math.abs(Number(text(a))-page)-Math.abs(Number(text(b))-page))\n        // A fresh view can ignore ?page=N. Use the site's Last page\n        // control when the destination is closer to the end.\n        const lastPage=backWidth && Math.ceil(total/backWidth)\n        const useLast=last && lastPage && current<page && lastPage-page<page-current &&\n          (!targets.length || lastPage-page<page-Number(text(targets[0])))\n        const target=useLast?last:targets[0]\n        if (target && seekAttempts<2) {\n          seekAttempts++\n          seekFrom=current\n          seekTime=now\n          target.click()\n        }\n      } else if (items.length && rightPage && now-advanced>=240) {\n        const batch = items.map(readRow)\n        // A page number may change before its links. Never count a stale\n        // page twice, or accept another series from a recommendation card.\n        const ids = new Set(batch.map(r=>r?.id))\n        if (batch.some(r=>!r)) reason='links'\n        else if(ids.size!==items.length || batch.some(r=>seen.has(r.id))) reason='repeated'\n        else {\n          if (range) total=Number(range[3])\n          if (range && page===1 && !offset && items.length<total &&\n              (last || panel.querySelector('.mchap-toolbar__sort'))) width=items.length\n          for (const r of batch) seen.add(r.id)\n          if (backWidth) rows.unshift(...batch)\n          else rows.push(...batch)\n          offset=end\n          if (total ? offset===total : !next && !numbered) return finish()\n          clicked=page\n          page+=step\n          // Hand verified links to Paperback regularly instead of waiting for\n          // a large title to finish inside one temporary WebView.\n          if (now-started>=6800 || rows.length+(backWidth||1)>limit || !(next||numbered)) return finish(null,page)\n          advanced=now\n          retried=false\n          const button=numbered||next\n          button.click()\n        }\n      } else if (clicked && !retried && current===clicked && now-advanced>1800) {\n        // Select an exact page only. Repeating a late Next click can skip it.\n        const target = buttons.find(b=>text(b)===String(page))\n        retried=true\n        if (target) target.click()\n      }\n    }\n    if (now-advanced > (rows.length ? 3400 : 7600)) {\n      if (rows.length) return finish(null,page)\n      if (!sawItems) return finish(panel || offset ? 'blank' : 'missing')\n      return finish(reason||'range')\n    }\n    await new Promise(resolve=>setTimeout(resolve,120))\n  }\n}\n)";
+const chapterView="(// SPDX-License-Identifier: GPL-3.0-only\n// Runs inside Paperback's WebView. Read only the title's rendered list. The\n// site can render rows without calling JSON.parse in the main page context.\nasync function readComixChapters(hid, page, offset, total, previous, limit, backWidth) {\n  const rows = [], seen = new Set(previous)\n  let width, newest, triedSort=false\n  const started = Date.now()\n  let advanced = started, clicked = 0, retried = false, scrolled = false\n  let seekFrom = 0, seekTime = 0, seekAttempts = 0, sawItems = false, reason\n  // An ascending page is not an exact mirror of a descending page. In\n  // particular, releases for one chapter may straddle a page boundary.\n  // Keep these links separate from the normal newest-first cursor.\n  const finish = (issue, next) => JSON.stringify(newest ?\n    {rows:newest,early:backWidth?rows:rows.slice().reverse(),total,issue,next:2,page:1,width} :\n    {rows,total,issue,next,page,width})\n  const text = el => (el?.textContent || '').replace(/\\s+/g, ' ').trim()\n  const number = str => {\n    const match = str.match(/-?\\d+(?:\\.\\d+)?/)\n    return match ? Number(match[0]) : undefined\n  }\n  function readRow(anchor) {\n    let link\n    try { link = new URL(anchor.getAttribute('href'), 'https://comix.li/') } catch { return }\n    const path = link.pathname.match(/^\\/title\\/([^/]+)\\/(\\d+)-chapter-[^/]+\\/?$/)\n    if (!path || link.origin !== 'https://comix.li' || path[1].split('-')[0] !== hid) return\n    const label = text(anchor.querySelector('.mchap-row__ch'))\n    const num = number(label) ?? number(link.pathname.split('-chapter-').pop())\n    if (!Number.isFinite(num)) return\n    const row=anchor.closest?.('.mchap-row,.mchap-item,li')||anchor\n    const group = row.querySelector('.mchap-row__group')\n    const volume = number(text(row.querySelector('.mchap-row__vol,.mchap-row__volume')))\n    return {\n      id:path[2], url:link.pathname.replace(/\\/$/, ''), number:num, volume,\n      name:text(anchor.querySelector('.mchap-row__title')),\n      language:row.getAttribute('data-lang') || anchor.getAttribute('hreflang') || 'en',\n      group:{name:text(group)}, isOfficial:!!row.querySelector('.mchap-row__group.is-official'),\n      createdAtFormatted:text(row.querySelector('.mchap-row__time'))\n    }\n  }\n\n  // Return completed pages to the extension before a long list can exhaust\n  // one WebView. Never advance an offset until every release has been read.\n  while (true) {\n    const now = Date.now()\n    if (/^just a moment|^performing security verification/i.test(document.title) ||\n        document.querySelector('#challenge-running,#challenge-form')) return finish('verification')\n    const panel = document.querySelector('.mpage__chapters')\n    if (panel && !scrolled) {\n      panel.scrollIntoView?.({block:'start'})\n      scrolled = true\n    }\n    if (panel) {\n      // Some compact views have no desktop row wrappers. Only consider\n      // chapter links within the title's own panel, never related series.\n      const links=Array.from(panel.querySelectorAll('a[href*=\"-chapter-\"]'))\n      // Ignore loading placeholders and count a link rendered for both\n      // compact and expanded layouts only once.\n      const items=Array.from(new Map(links.map(a=>[a.getAttribute('href'),a])).values())\n      if (items.length) sawItems=true\n      const footer = panel.querySelector('.mchap-foot')\n      const hint = text(footer?.querySelector('.mchap-foot__hint')).replace(/,/g,'')\n      const range = hint.match(/(\\d+)\\s*(?:to|[-–])\\s*(\\d+)\\s*(?:of|\\/)\\s*(\\d+)/i)\n      const current = Number(text(footer?.querySelector('[aria-current=\"page\"],.npager__num.is-active'))) ||\n        (range && Number(range[1])===1 ? 1 : 0)\n      const buttons = Array.from(footer?.querySelectorAll('button') || []).filter(b => !b.disabled)\n      const label = b => b.getAttribute('aria-label') || b.getAttribute('title') || text(b)\n      const last = buttons.find(b => /^last\\b/i.test(label(b)))\n      const sort = panel.querySelector('.mchap-toolbar__sort button[aria-pressed=\"true\"][title^=\"Sort by chapter\"]')\n      const ascending = sort?.getAttribute('title')==='Sort by chapter (asc)'\n      const step = backWidth ? -1 : 1\n      const numbered = buttons.find(b => text(b) === String(page+step))\n      const directionLabel = backWidth ? /^previous\\b/i : /^next\\b/i\n      const next = buttons.find(b => directionLabel.test(label(b)))\n      const end = offset+items.length\n      // On the return trip offset includes both ends. The displayed range\n      // must match the exact page, including a shorter final page.\n      const start = backWidth ? (page-1)*backWidth : offset\n      if (items.length && range && total && Number(range[3])!==total) return finish('changed')\n      const rightPage = (!current || current===page) && (range ?\n        Number(range[1])===start+1 && Number(range[2])===start+items.length &&\n          start+items.length<=Number(range[3]) && (!backWidth || Number(range[2])===Math.min(page*backWidth,total))\n        : !backWidth)\n      if (!items.length && !offset && !newest && now-started>1200 &&\n          /\\bno chapters? (?:found|available|yet)|\\b0 chapters\\b/i.test(text(panel))) return finish('empty')\n      if (!items.length && /\\btoo many requests\\b|\\brate limited\\b/i.test(text(panel))) return finish('limited')\n      if(items.length && !rightPage) reason='range'\n\n      if (newest && !backWidth && !rows.length && !ascending && now-advanced>=1800) {\n        // A click can be ignored during hydration. If the first page\n        // stayed put, try the Last button without opening a new view.\n        if (sort?.getAttribute('title')!=='Sort by chapter (desc)') return finish()\n        newest=undefined\n        seen.clear()\n      }\n      // A resumed WebView can display page 1 even with ?page=6 in the URL.\n      // Seek using absolute button labels and verify the range before reading.\n      // On narrow layouts the target may be several button windows away.\n      if (!rows.length && page>1 && current && current!==page && items.length &&\n          now-started>=600 && now-seekTime>=(current===seekFrom ? 1600 : 360)) {\n        if (current!==seekFrom) seekAttempts=0\n        const direction=Math.sign(page-current)\n        const targets=buttons.filter(b=>{\n          const n=Number(text(b))\n          return n>0 && (n-current)*direction>0 && (page-n)*direction>=0\n        }).sort((a,b)=>Math.abs(Number(text(a))-page)-Math.abs(Number(text(b))-page))\n        // A fresh view can ignore ?page=N. Use the site's Last page\n        // control when the destination is closer to the end.\n        const lastPage=backWidth && Math.ceil(total/backWidth)\n        const useLast=last && lastPage && current<page && lastPage-page<page-current &&\n          (!targets.length || lastPage-page<page-Number(text(targets[0])))\n        const target=useLast?last:targets[0]\n        if (target && seekAttempts<2) {\n          seekAttempts++\n          seekFrom=current\n          seekTime=now\n          target.click()\n        }\n      } else if (items.length && rightPage && now-advanced>=240 &&\n          (!newest || (range && (backWidth ? !ascending : ascending)))) {\n        const batch = items.map(readRow)\n        // A page number may change before its links. Never count a stale\n        // page twice, or accept another series from a recommendation card.\n        const ids = new Set(batch.map(r=>r?.id))\n        if (batch.some(r=>!r)) reason='links'\n        else if(ids.size!==items.length || batch.some(r=>seen.has(r.id))) reason='repeated'\n        else if(newest && !backWidth && (batch.length!==width || batch.some((r,i)=>\n          r.number<(i?batch[i-1]:rows[rows.length-1])?.number || r.number>newest[width-1].number))) reason='range'\n        else {\n          if (range) total=Number(range[3])\n          if (!newest && range && page===1 && !offset && items.length<total &&\n              (last || panel.querySelector('.mchap-toolbar__sort'))) width=items.length\n          for (const r of batch) seen.add(r.id)\n          // Preserve the latest page, then use the live site's Chapter\n          // sort in *this* view before any Next clicks or new WebViews.\n          // The button can change before the links. seen rejects stale IDs.\n          if (!newest && width && !offset && total>=2*width && limit>=2*width) {\n            if (!triedSort && sort?.getAttribute('title')==='Sort by chapter (desc)' && !sort.disabled) {\n              triedSort=true\n              newest=batch\n              advanced=now\n              sort.click()\n              continue\n            }\n            if (last && !ascending) {\n              newest=batch\n              backWidth=offset=width\n              limit-=width\n              page=Math.ceil(total/width)\n              advanced=seekTime=now\n              seekFrom=seekAttempts=1\n              last.click()\n              continue\n            }\n          }\n          if (backWidth) rows.unshift(...batch)\n          else rows.push(...batch)\n          offset=end\n          if (newest && !backWidth && offset+2*width>Math.min(total,limit)) return finish()\n          if (total ? offset===total : !next && !numbered) return finish()\n          clicked=page\n          page+=step\n          // Hand verified links to Paperback regularly instead of waiting for\n          // a large title to finish inside one temporary WebView.\n          if (now-started>=6800 || rows.length+(backWidth||1)>limit || !(next||numbered)) return finish(null,page)\n          advanced=now\n          retried=false\n          const button=numbered||next\n          button.click()\n        }\n      } else if (clicked && !retried && current===clicked && now-advanced>1800) {\n        // Select an exact page only. Repeating a late Next click can skip it.\n        const target = buttons.find(b=>text(b)===String(page))\n        retried=true\n        if (target) target.click()\n      }\n    }\n    if (now-advanced > (rows.length || newest ? 3400 : 7600)) {\n      if (rows.length || newest) return finish(null,page)\n      if (!sawItems) return finish(panel || offset ? 'blank' : 'missing')\n      return finish(reason||'range')\n    }\n    await new Promise(resolve=>setTimeout(resolve,120))\n  }\n}\n)";
 const pageView="(// SPDX-License-Identifier: GPL-3.0-only\n// Run in the same WebView as the ordinary reader. Comix creates a slot for\n// every page, but only adds <img> elements near the current reading position.\nasync function readComixPages(titleId, uploadId) {\n  const started=Date.now(), found=new Map()\n  let expected=0, readyAt=0, progress=0, lastMove=0, target=0, native\n  let observed, observer\n  const answer=value=>{\n    observer?.disconnect()\n    return JSON.stringify(value)\n  }\n  const issue=reason=>answer({reason,loaded:found.size,expected})\n  const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms))\n  const asObject=value=>{\n    for (let i=0; i<2 && typeof value==='string'; i++) {\n      try { value=JSON.parse(value) } catch { return }\n    }\n    return value && typeof value==='object' ? value : undefined\n  }\n  function readSlots(main) {\n    const slots=new Map()\n    for (const slot of main?.querySelectorAll('.rpage-page[data-page]') || []) {\n      const n=Number(slot.getAttribute('data-page'))\n      if (!Number.isSafeInteger(n) || n<1) continue\n      slots.set(n,slot)\n      if (found.has(n)) continue\n      const img=slot.querySelector('img.rpage-page__img')\n      if (!img) continue\n      const label=/^Page (\\d+)$/i.exec(img.getAttribute('alt') || '')\n      if (label && Number(label[1])!==n) continue\n      const src=[img.currentSrc,img.src,img.getAttribute('src')].find(s=>/^https:\\/\\//i.test(s||''))\n      if (!src) continue\n      found.set(n,src)\n      progress=Date.now()\n    }\n    return slots\n  }\n  // Keep the upstream result when it is present. The bridge and the inner\n  // page list can each arrive either serialized or already decoded.\n  Promise.resolve(window.__comixResult__).then(value=>{\n    const envelope=asObject(value)\n    let data=asObject(envelope?.pages) || envelope\n    for(let i=0; i<2 && data?.result; i++) data=asObject(data.result)\n    const pages=asObject(data?.pages) || data\n    if (Array.isArray(pages?.items) && pages.items.length && pages.items.every(item=>\n      typeof item?.url==='string' && item.url.trim())) native=pages\n  }).catch(()=>{})\n\n  for (;;) {\n    const now=Date.now()\n    if (/^just a moment|^performing security verification/i.test(document.title) ||\n        document.querySelector('#challenge-form,#challenge-running')) return issue('verification')\n    const match=location.pathname.match(/^\\/title\\/([^/]+)\\/(\\d+)-chapter-/)\n    if (match && (match[1].split('-')[0]!==titleId || match[2]!==uploadId)) return issue('other')\n    const main=document.querySelector('.rpage-main')\n    if (/\\btoo many requests\\b|\\brate limited\\b/i.test((main?.textContent || document.body?.innerText || '').slice(0,450)))\n      return issue('limited')\n    // A lazy image can be mounted and removed between polls in a view\n    // that leaves image downloads to Paperback.\n    if (main && main!==observed && typeof MutationObserver==='function') {\n      observed=main\n      observer?.disconnect()\n      observer=new MutationObserver(()=>readSlots(main))\n      observer.observe(main,{childList:true,subtree:true,attributes:true,attributeFilter:['src','srcset']})\n    }\n    const slots=readSlots(main)\n    const buttons=Array.from(document.querySelectorAll('.rpage-progress button[aria-label^=\"Go to page \"]'))\n    const controls=new Map()\n    for(const button of buttons) {\n      const num=Number(/^Go to page (\\d+)$/.exec(button.getAttribute('aria-label'))?.[1])\n      if (num>0) controls.set(num,button)\n    }\n    if (main && !readyAt) readyAt=now\n    const size=Math.max(0,...slots.keys(),...controls.keys())\n    if (size>expected) { expected=size; progress=now }\n    if (native && (!expected || native.items.length===expected)) return answer({pages:native})\n    // A short native capture must not turn a partial set of lazy images\n    // into a complete chapter. The page picker is independent of the strip.\n    if (native && native.items.length>expected) expected=native.items.length\n    if (expected && found.size===expected && controls.size===expected &&\n        now-readyAt>=500 && new Set(found.values()).size===expected) {\n      const items=Array.from({length:expected},(_,i)=>({url:found.get(i+1)}))\n      if (items.every(i=>i.url)) return answer({pages:{baseUrl:'',items}})\n    }\n    if (now-started>=13700 || (expected && found.size && now-progress>2500)) {\n      return issue(expected?'incomplete':main?'empty':'missing')\n    }\n    if (expected && now-readyAt>=550) {\n      let next=1\n      while (found.has(next)) next++\n      if (next<=expected && (target!==next || now-lastMove>=650)) {\n        const button=controls.get(next), slot=slots.get(next)\n        // Move only inside this disposable view. A missed click can be\n        // retried by scrolling the slot without requesting another document.\n        if (target!==next && button && !button.disabled) button.click()\n        else slot?.scrollIntoView?.({block:'center',behavior:'instant'})\n        target=next\n        lastMove=now\n      }\n    }\n    await pause(expected ? 75 : 120)\n  }\n}\n)";
 // SPDX-License-Identifier: GPL-3.0-only
 // Store only verified release metadata. No page images, HTML, WebView
@@ -844,9 +844,9 @@ function validReleases(rows,hid,seen=new Set()) {
     return true
   })
 }
-// A partial list has a continuous prefix and, when the site has a last
-// page, a continuous suffix. next always names the first unfilled page.
-// Only the suffix may include a short page. Never infer missing releases.
+// The Last/Previous fallback has an exactly page-aligned suffix (tail).
+// Links from an ascending sort are pinned separately and never advance
+// the newest-first page cursor. next names the first unfilled page.
 function backfillWidth(count,next,total,tail) {
   if (!Number.isSafeInteger(tail) || tail<0 || tail>=count || next<2 || total<=count) return
   const width=(count-tail)/(next-1)
@@ -865,15 +865,18 @@ function chapterIndex(hid) {
     if (entry.tail===undefined && entry.next>1 && entry.total>entry.rows.length &&
         entry.rows.length===(entry.next-1)*20) entry.tail=0
     if (entry.tail!=null && !backfillWidth(entry.rows.length,entry.next,entry.total,entry.tail)) return
+    if (entry.pinned!==undefined && (!Number.isSafeInteger(entry.pinned) || entry.pinned<0 ||
+        entry.pinned>=entry.rows.length || (entry.pinned && (entry.tail!=null || entry.next<2 ||
+        !entry.total || entry.next>entry.rows.length-entry.pinned+1)))) return
     const rows=entry.rows.map(([id,number,url,name,language,volume,team,isOfficial,createdAtFormatted])=>
       ({id,number,url,name,language,volume,group:{name:team},isOfficial,createdAtFormatted}))
     if(validReleases(rows,hid)) return {...entry,rows}
   } catch {}
 }
-function storeIndex(hid,total,next,rows,tail=null) {
+function storeIndex(hid,total,next,rows,tail=null,pinned=0) {
   if(!rows.length || rows.length>maxChapterRows) return
   try {
-    const saved={at:Date.now(),total,next:next||0,tail,rows:rows.map(r=>[
+    const saved={at:Date.now(),total,next:next||0,tail,pinned,rows:rows.map(r=>[
       r.id,r.number,r.url,r.name,r.language,r.volume,r.group?.name,r.isOfficial,r.createdAtFormatted
     ])}
     const other=stored('indexes',[]).filter(item=>item.id!==hid)
@@ -972,34 +975,59 @@ base.captureChapters=async pageUrl=>{
   const userAgent=await Application.getDefaultUserAgent()
   const started=Date.now()
   const saved=chapterIndex(hid)
-  let rows=saved?.next?saved.rows.slice():[], next=saved?.next||1
-  let tail=saved?.tail??null
-  let total=saved?.next?saved.total:0, seen=new Set(rows.map(r=>r.id))
+  // A last page that never opens must not strand a saved newest-only
+  // list. Recheck the title, keeping the old prefix if the IDs match.
+  let repair=saved?.next && !saved.tail && (saved.pinned===undefined || saved.tail===0)
+  const resumeSaved=saved?.next && !repair
+  let early=resumeSaved && saved.pinned?saved.rows.slice(-saved.pinned):[]
+  let rows=resumeSaved?saved.rows.slice(0,saved.rows.length-early.length):[]
+  let next=resumeSaved?saved.next:1, tail=resumeSaved?saved.tail??null:null
+  let total=resumeSaved?saved.total:0, seen=new Set(rows.map(r=>r.id))
   let retry=false, restarted=false, batches=0
   function visible(list,notice) {
     if(state) state.notice=notice
     return list
   }
   function partial() {
-    const label='Partial list · '+rows.length+(total?' of '+total:'')+' releases · Refresh Chapters for more'
+    const list=rows.concat(early)
+    const label='Partial list · '+list.length+(total?' of '+total:'')+' releases · Refresh Chapters for more'
     // A short refresh should not remove known chapters from a complete index.
-    if(saved && !saved.next && saved.rows.length>rows.length)
+    if(saved && !saved.next && saved.rows.length>list.length)
       return visible(saved.rows,'Saved list · Refresh Chapters for updates')
-    if(state && tail) state.tail=tail
-    return visible(rows,label)
+    if(state) state.tail=tail||early.length
+    return visible(list,label)
   }
   for (;;) {
     const width=backfillWidth(rows.length,next,total,tail)
     const page=width?Math.ceil((total-tail)/width):next
     const url=pageUrl+(retry?(page===1?'?page=1':''):page===1?'':'?page='+page)
     const probe=page===1 && saved && !saved.next && !restarted
-    const result=await chapterBatch(url,hid,page,total,rows,userAgent,retry,probe?1:120,state,width,tail)
+    // Return both ends within the remaining budget even if a middle
+    // page hangs. A late request cannot update the saved index.
+    const haveEnds=!!(early.length || tail)
+    const budget=16000-(Date.now()-started)
+    if(haveEnds && batches && budget<=0) return partial()
+    let result
+    try {
+      const work=chapterBatch(url,hid,page,total,rows,userAgent,retry,probe?1:120,state,width,tail)
+      if(haveEnds && typeof Application.sleep==='function') {
+        const timeout=Promise.resolve(Application.sleep(Math.max(1,Math.ceil(budget/1000)))).then(()=>null)
+        result=await Promise.race([work,timeout])
+        if(!result) return partial()
+      } else result=await work
+    } catch(error) {
+      const message=String(error?.message||'')
+      if(haveEnds && error?.type!=='cloudflareError' && !/verification|cloudflare|\b4\d\d\b/i.test(message) &&
+          /timed? ?out|network connection (?:was )?lost|offline/i.test(message)) return partial()
+      throw error
+    }
     const reason=result.issue
+    if(haveEnds && reason==='repeated') return partial()
     if(reason==='empty') throw Error('Comix has no chapters listed for this title. Check the series in Open Comix.')
     if(reason==='blank' || reason==='bridge' || reason==='missing' || reason==='range' || reason==='server') {
       if(!retry && reason!=='server') { retry=true; continue }
       if(rows.length) return partial()
-      if(saved && !saved.next) return visible(saved.rows,'Saved list · Refresh Chapters for updates')
+      if(saved && (!saved.next || repair)) return visible(saved.rows,'Saved list · Refresh Chapters for updates')
       if(reason==='server') throw Error('Comix could not load chapter page '+page+' (HTTP '+result.status+').')
       if(page===1 && reason!=='range') {
         const fallback=await originalList(pageUrl,hid)
@@ -1009,7 +1037,7 @@ base.captureChapters=async pageUrl=>{
     }
     if(reason==='changed' || (total && result.total!==total)) {
       if(!restarted) {
-        rows=[]; seen=new Set(); next=1; tail=null; total=0; retry=false; restarted=true
+        rows=[]; early=[]; seen=new Set(); next=1; tail=null; total=0; retry=false; repair=false; restarted=true
         continue
       }
       throw chapterProblem('changed',result.page||page)
@@ -1023,8 +1051,20 @@ base.captureChapters=async pageUrl=>{
     const resume=result.next
     if(resume!=null && (!Number.isSafeInteger(resume) || (total && size>=total))) throw chapterProblem('range',page)
     if(resume==null && total && total!==size) throw chapterProblem('range',result.page||page)
-    if(probe && total===saved.total && result.rows.every((r,i)=>r.id===saved.rows[i]?.id))
-      return visible(saved.rows)
+    if(probe) {
+      if(total===saved.total && result.rows.every((r,i)=>r.id===saved.rows[i]?.id)) return visible(saved.rows)
+      // A one-page check cannot capture the new beginning. Get a normal
+      // first view if the title changed since the last complete list.
+      if(resume!=null && result.width) {
+        seen=new Set(); total=0; restarted=true
+        continue
+      }
+    }
+    if(result.early?.length) {
+      if(page!==1 || !resume || !total || size+result.early.length>total ||
+          !validReleases(result.early,hid,new Set(seen))) throw chapterProblem('links',page)
+      early=result.early
+    }
     if(width) {
       const remaining=total-tail-result.rows.length
       if(remaining%width!==0 || (resume!=null && (resume!==remaining/width || resume<next || resume>=page)))
@@ -1036,16 +1076,29 @@ base.captureChapters=async pageUrl=>{
       rows.push(...result.rows)
       if(resume!=null) {
         next=resume
-        if(result.width && result.width===backfillWidth(size,next,total,0)) tail=0
+        if(repair && total===saved.total && saved.next>=next &&
+            result.rows.every((r,i)=>r.id===saved.rows[i]?.id)) {
+          rows=saved.rows.slice()
+          seen=new Set(rows.map(r=>r.id))
+          next=saved.next
+        }
+        repair=false
+        if(!early.length && result.width && result.width===backfillWidth(rows.length,next,total,0)) tail=0
       }
     }
-    if(state) state.progress=rows.length
-    if(resume==null) {
+    // Merge actual IDs, never a guessed number of pages. Number ties
+    // can place the same release in both orders at the meeting point.
+    early=early.filter(r=>!seen.has(r.id))
+    const count=rows.length+early.length
+    if(total && count>total) throw chapterProblem('changed',page)
+    if(state) state.progress=count
+    if(resume==null || count===total) {
+      rows.push(...early)
       storeIndex(hid,total||rows.length,0,rows)
       return visible(rows)
     }
     batches++
-    storeIndex(hid,total,next,rows,tail)
+    storeIndex(hid,total,next,rows.concat(early),tail,early.length)
     // Give the oldest page a turn even when the newest batch alone used
     // the time budget. Subsequent refreshes continue closing the gap.
     if(batches>=4 || (tail!==0 && Date.now()-started>=16000)) return partial()
@@ -1234,12 +1287,14 @@ function settings(page,userAgent) {
     verificationSettings(page,userAgent),
     readerSettings(page,userAgent),
     section('chapterIndex','Chapter lists',[
+      item('labelRow','list_status','Last list',{isSelectable:false,value:stored('listStatus','None')}),
       page.button('clear_lists','Clear saved chapter lists',()=>{
         clearIndexes()
         if (latestReaderRequest) delete latestReaderRequest.path
         save('readerStatus','None')
+        save('listStatus','None')
       })
-    ],'Partial list means some chapters are still missing. Use Refresh Chapters to fill gaps between the opening and latest chapters. Clearing lists restarts the next refresh and keeps your library and group choices.'),
+    ],'Last list shows whether the last chapter list sent to Paperback included Chapter 1. Filtered means your group filter hid it. If you see Partial list, use Refresh Chapters to fill gaps. Clearing lists keeps your library and group choices.'),
     translationSection(page),
     section('versions','Chapter Versions',[
       toggle('one','One Version Only'), toggle('dedupe','Remove Duplicate Chapters'),
@@ -1412,6 +1467,12 @@ base.getChapters = async manga => {
   // Mark the gap after filtering and choosing groups. Otherwise the
   // notification could disappear with a discarded duplicate release.
   const gap=winners.findIndex(row=>entries.get(row.id).older)
+  // Keep just the outcome, without the title or the chapter link.
+  const lowest=winners.reduce((n,r)=>Math.min(n,r.chapNum),Infinity)
+  const listStatus=winners.some(r=>r.chapNum===1)?'Ch. 1 included':
+    rows.some(r=>r.chapNum===1)?'Ch. 1 filtered':
+    Number.isFinite(lowest) && lowest>1?'Starts at Ch. '+lowest:'Ch. 1 absent'
+  try { save('listStatus',listStatus) } catch { /* the list is still usable */ }
   return winners.map((row,i) => {
     const { raw } = entries.get(row.id)
     const notice=gap>0 && (i===gap || i===gap-1) ? 'Partial list · Refresh Chapters to fill the gap' :

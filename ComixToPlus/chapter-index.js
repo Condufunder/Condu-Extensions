@@ -16,9 +16,9 @@ function validReleases(rows,hid,seen=new Set()) {
     return true
   })
 }
-// A partial list has a continuous prefix and, when the site has a last
-// page, a continuous suffix. next always names the first unfilled page.
-// Only the suffix may include a short page. Never infer missing releases.
+// The Last/Previous fallback has an exactly page-aligned suffix (tail).
+// Links from an ascending sort are pinned separately and never advance
+// the newest-first page cursor. next names the first unfilled page.
 function backfillWidth(count,next,total,tail) {
   if (!Number.isSafeInteger(tail) || tail<0 || tail>=count || next<2 || total<=count) return
   const width=(count-tail)/(next-1)
@@ -37,15 +37,18 @@ function chapterIndex(hid) {
     if (entry.tail===undefined && entry.next>1 && entry.total>entry.rows.length &&
         entry.rows.length===(entry.next-1)*20) entry.tail=0
     if (entry.tail!=null && !backfillWidth(entry.rows.length,entry.next,entry.total,entry.tail)) return
+    if (entry.pinned!==undefined && (!Number.isSafeInteger(entry.pinned) || entry.pinned<0 ||
+        entry.pinned>=entry.rows.length || (entry.pinned && (entry.tail!=null || entry.next<2 ||
+        !entry.total || entry.next>entry.rows.length-entry.pinned+1)))) return
     const rows=entry.rows.map(([id,number,url,name,language,volume,team,isOfficial,createdAtFormatted])=>
       ({id,number,url,name,language,volume,group:{name:team},isOfficial,createdAtFormatted}))
     if(validReleases(rows,hid)) return {...entry,rows}
   } catch {}
 }
-function storeIndex(hid,total,next,rows,tail=null) {
+function storeIndex(hid,total,next,rows,tail=null,pinned=0) {
   if(!rows.length || rows.length>maxChapterRows) return
   try {
-    const saved={at:Date.now(),total,next:next||0,tail,rows:rows.map(r=>[
+    const saved={at:Date.now(),total,next:next||0,tail,pinned,rows:rows.map(r=>[
       r.id,r.number,r.url,r.name,r.language,r.volume,r.group?.name,r.isOfficial,r.createdAtFormatted
     ])}
     const other=stored('indexes',[]).filter(item=>item.id!==hid)
@@ -144,34 +147,59 @@ base.captureChapters=async pageUrl=>{
   const userAgent=await Application.getDefaultUserAgent()
   const started=Date.now()
   const saved=chapterIndex(hid)
-  let rows=saved?.next?saved.rows.slice():[], next=saved?.next||1
-  let tail=saved?.tail??null
-  let total=saved?.next?saved.total:0, seen=new Set(rows.map(r=>r.id))
+  // A last page that never opens must not strand a saved newest-only
+  // list. Recheck the title, keeping the old prefix if the IDs match.
+  let repair=saved?.next && !saved.tail && (saved.pinned===undefined || saved.tail===0)
+  const resumeSaved=saved?.next && !repair
+  let early=resumeSaved && saved.pinned?saved.rows.slice(-saved.pinned):[]
+  let rows=resumeSaved?saved.rows.slice(0,saved.rows.length-early.length):[]
+  let next=resumeSaved?saved.next:1, tail=resumeSaved?saved.tail??null:null
+  let total=resumeSaved?saved.total:0, seen=new Set(rows.map(r=>r.id))
   let retry=false, restarted=false, batches=0
   function visible(list,notice) {
     if(state) state.notice=notice
     return list
   }
   function partial() {
-    const label='Partial list · '+rows.length+(total?' of '+total:'')+' releases · Refresh Chapters for more'
+    const list=rows.concat(early)
+    const label='Partial list · '+list.length+(total?' of '+total:'')+' releases · Refresh Chapters for more'
     // A short refresh should not remove known chapters from a complete index.
-    if(saved && !saved.next && saved.rows.length>rows.length)
+    if(saved && !saved.next && saved.rows.length>list.length)
       return visible(saved.rows,'Saved list · Refresh Chapters for updates')
-    if(state && tail) state.tail=tail
-    return visible(rows,label)
+    if(state) state.tail=tail||early.length
+    return visible(list,label)
   }
   for (;;) {
     const width=backfillWidth(rows.length,next,total,tail)
     const page=width?Math.ceil((total-tail)/width):next
     const url=pageUrl+(retry?(page===1?'?page=1':''):page===1?'':'?page='+page)
     const probe=page===1 && saved && !saved.next && !restarted
-    const result=await chapterBatch(url,hid,page,total,rows,userAgent,retry,probe?1:120,state,width,tail)
+    // Return both ends within the remaining budget even if a middle
+    // page hangs. A late request cannot update the saved index.
+    const haveEnds=!!(early.length || tail)
+    const budget=16000-(Date.now()-started)
+    if(haveEnds && batches && budget<=0) return partial()
+    let result
+    try {
+      const work=chapterBatch(url,hid,page,total,rows,userAgent,retry,probe?1:120,state,width,tail)
+      if(haveEnds && typeof Application.sleep==='function') {
+        const timeout=Promise.resolve(Application.sleep(Math.max(1,Math.ceil(budget/1000)))).then(()=>null)
+        result=await Promise.race([work,timeout])
+        if(!result) return partial()
+      } else result=await work
+    } catch(error) {
+      const message=String(error?.message||'')
+      if(haveEnds && error?.type!=='cloudflareError' && !/verification|cloudflare|\b4\d\d\b/i.test(message) &&
+          /timed? ?out|network connection (?:was )?lost|offline/i.test(message)) return partial()
+      throw error
+    }
     const reason=result.issue
+    if(haveEnds && reason==='repeated') return partial()
     if(reason==='empty') throw Error('Comix has no chapters listed for this title. Check the series in Open Comix.')
     if(reason==='blank' || reason==='bridge' || reason==='missing' || reason==='range' || reason==='server') {
       if(!retry && reason!=='server') { retry=true; continue }
       if(rows.length) return partial()
-      if(saved && !saved.next) return visible(saved.rows,'Saved list · Refresh Chapters for updates')
+      if(saved && (!saved.next || repair)) return visible(saved.rows,'Saved list · Refresh Chapters for updates')
       if(reason==='server') throw Error('Comix could not load chapter page '+page+' (HTTP '+result.status+').')
       if(page===1 && reason!=='range') {
         const fallback=await originalList(pageUrl,hid)
@@ -181,7 +209,7 @@ base.captureChapters=async pageUrl=>{
     }
     if(reason==='changed' || (total && result.total!==total)) {
       if(!restarted) {
-        rows=[]; seen=new Set(); next=1; tail=null; total=0; retry=false; restarted=true
+        rows=[]; early=[]; seen=new Set(); next=1; tail=null; total=0; retry=false; repair=false; restarted=true
         continue
       }
       throw chapterProblem('changed',result.page||page)
@@ -195,8 +223,20 @@ base.captureChapters=async pageUrl=>{
     const resume=result.next
     if(resume!=null && (!Number.isSafeInteger(resume) || (total && size>=total))) throw chapterProblem('range',page)
     if(resume==null && total && total!==size) throw chapterProblem('range',result.page||page)
-    if(probe && total===saved.total && result.rows.every((r,i)=>r.id===saved.rows[i]?.id))
-      return visible(saved.rows)
+    if(probe) {
+      if(total===saved.total && result.rows.every((r,i)=>r.id===saved.rows[i]?.id)) return visible(saved.rows)
+      // A one-page check cannot capture the new beginning. Get a normal
+      // first view if the title changed since the last complete list.
+      if(resume!=null && result.width) {
+        seen=new Set(); total=0; restarted=true
+        continue
+      }
+    }
+    if(result.early?.length) {
+      if(page!==1 || !resume || !total || size+result.early.length>total ||
+          !validReleases(result.early,hid,new Set(seen))) throw chapterProblem('links',page)
+      early=result.early
+    }
     if(width) {
       const remaining=total-tail-result.rows.length
       if(remaining%width!==0 || (resume!=null && (resume!==remaining/width || resume<next || resume>=page)))
@@ -208,16 +248,29 @@ base.captureChapters=async pageUrl=>{
       rows.push(...result.rows)
       if(resume!=null) {
         next=resume
-        if(result.width && result.width===backfillWidth(size,next,total,0)) tail=0
+        if(repair && total===saved.total && saved.next>=next &&
+            result.rows.every((r,i)=>r.id===saved.rows[i]?.id)) {
+          rows=saved.rows.slice()
+          seen=new Set(rows.map(r=>r.id))
+          next=saved.next
+        }
+        repair=false
+        if(!early.length && result.width && result.width===backfillWidth(rows.length,next,total,0)) tail=0
       }
     }
-    if(state) state.progress=rows.length
-    if(resume==null) {
+    // Merge actual IDs, never a guessed number of pages. Number ties
+    // can place the same release in both orders at the meeting point.
+    early=early.filter(r=>!seen.has(r.id))
+    const count=rows.length+early.length
+    if(total && count>total) throw chapterProblem('changed',page)
+    if(state) state.progress=count
+    if(resume==null || count===total) {
+      rows.push(...early)
       storeIndex(hid,total||rows.length,0,rows)
       return visible(rows)
     }
     batches++
-    storeIndex(hid,total,next,rows,tail)
+    storeIndex(hid,total,next,rows.concat(early),tail,early.length)
     // Give the oldest page a turn even when the newest batch alone used
     // the time budget. Subsequent refreshes continue closing the gap.
     if(batches>=4 || (tail!==0 && Date.now()-started>=16000)) return partial()
