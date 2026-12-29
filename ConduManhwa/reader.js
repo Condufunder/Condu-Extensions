@@ -10,13 +10,13 @@ var source = (function (root, chapters) {
     primaryTitle:'Reverend Insanity', secondaryTitles:['Gu Zhen Ren','蛊真人','Master of Gu','Gu Daoist Master'],
     author:'Gu Zhen Ren', contentType:'comic', contentRating:'MATURE', isWebtoon:true,
     thumbnailUrl:cover, bannerUrl:cover, shareUrl:root+'/',
-    synopsis:'After five centuries of scheming, Fang Yuan returns to his youth with his memories intact. In a world where power comes from Gu, he gets a second chance to pursue immortality.\n\nUnofficial vertical comic adaptation. This edition includes chapters 1–200.',
-    additionalInfo:{Edition:'Vertical comic',Chapters:'1–200',Language:'English'}
+    synopsis:'After five centuries of scheming, Fang Yuan returns to his youth with his memories intact. In a world where power comes from Gu, he gets a second chance to pursue immortality.\n\nSequential Edition · Chapters 1–200. This unofficial vertical comic has 24 panels per chapter.',
+    additionalInfo:{Edition:'Sequential Edition',Chapters:'1–200',Language:'English'}
   }
-  const listing = {mangaId:id,title:info.primaryTitle,subtitle:'Chapters 1–200 · English',
+  const listing = {mangaId:id,title:info.primaryTitle,subtitle:'Sequential Edition · Chapters 1–200',
     imageUrl:cover,contentRating:info.contentRating}
   const normalize = text => String(text || '').toLowerCase().replace(/\s+/g,' ').trim()
-  const terms = [info.primaryTitle,...info.secondaryTitles,'Fang Yuan'].map(normalize)
+  const terms = [info.primaryTitle,...info.secondaryTitles,'Fang Yuan',info.additionalInfo.Edition].map(normalize)
   const parts = chapters.map(([number,title,count]) => ({
     number,title,count,chapterId:'ri-'+String(number).padStart(3,'0')
   }))
@@ -57,9 +57,9 @@ var source = (function (root, chapters) {
       verify(chapter.sourceManga.mangaId)
       const part=chapterMap.get(chapter.chapterId)
       if (!part) throw Error('Unknown chapter. Refresh chapters in Condu manhwa.')
-      const folder=media+'ri/'+String(part.number).padStart(3,'0')+'/'
+      const folder=media+'sequential/'+String(part.number).padStart(3,'0')+'/'
       return {id:part.chapterId,mangaId:id,type:'images',
-        pages:Array.from({length:part.count},(_,i)=>folder+String(i+1).padStart(2,'0')+'.jpg')}
+        pages:Array.from({length:part.count},(_,i)=>folder+String(i+1).padStart(2,'0')+'.webp')}
     }
   }
   return {ConduManhwa:extension}
