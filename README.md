@@ -10,19 +10,21 @@ https://condufunder.github.io/Condu-Extensions
 
 ## Migrating
 
-Look for **Condu’s Extensions** with **Condu manhwa 1.0.0**, **Ranobes Reader 2.0.1** and **ComixTo Plus 2.2.5**. Paperback can keep showing the old repository headings until you remove those repository entries. The 0.8 repositories remain available separately. Keep your library, backups and downloads while confirming the new sources work. Refresh a title’s chapters and use Add Source to rematch it if needed. Existing source IDs are retained. The app may store preferences, downloads and reading progress separately by version or repository. Reading position inside a chapter can change with the reading format.
+Look for **Condu’s Extensions** with **Condu manhwa 1.1.0**, **Ranobes Reader 2.0.1** and **ComixTo Plus 2.2.5**. Paperback can keep showing the old repository headings until you remove those repository entries. The 0.8 repositories remain available separately. Keep your library, backups and downloads while confirming the new sources work. Refresh a title’s chapters and use Add Source to rematch it if needed. Existing source IDs are retained. The app may store preferences, downloads and reading progress separately by version or repository. Reading position inside a chapter can change with the reading format.
 
 ## Condu manhwa
 
-**Reverend Insanity** is an unofficial vertical comic adaptation of Gu Zhen Ren’s novel. This edition has 200 English chapters and 2,174 original JPEG pages. The chapter numbers come from the numbered folders. Revision numbers printed in some opening panels belong to the artwork.
+**Reverend Insanity** is an unofficial vertical comic adaptation of Gu Zhen Ren’s novel. The Sequential Edition has 200 English chapters. Each chapter has 12 images with two panels per image, for a total of 4,800 panels. The 2,400 WebP images retain the original 1,080-pixel width. Revision numbers in the artwork do not change the chapter order.
 
-1. In **Condu’s Extensions**, tap **Get** beside **Condu manhwa**.
+1. In **Condu’s Extensions**, tap **Get** or **Update** beside **Condu manhwa**.
 2. Open **Home → Condu manhwa**. Under **Start here**, choose chapter 1, *No Regrets*. You can also search for *Reverend Insanity* within this source.
 3. Use vertical scrolling for continuous panels. If you already have an entry from ComixTo Plus, the two sources keep separate lists. Check your reading position before switching editions.
 
+**Upgrading from 1.0.0** keeps the series and chapter IDs. Refresh chapters after updating. Some pages have moved, so check your place within the chapter. If an offline copy still shows the old artwork, download that chapter again.
+
 The chapter list is bundled with the extension. Paperback fetches individual images and the cover directly from GitHub Pages. The source adds no login, verification, tracking or analytics. GitHub receives the page paths and ordinary connection information. Download chapters inside Paperback to read offline.
 
-The optional [image archive](https://github.com/Condufunder/Condu-Extensions/releases/tag/condu-manhwa-v1.0.0) contains the numbered JPEG folders. The manual import workflow verifies this release and refuses to overwrite an existing page directory. A normal build uses the checked-in files and needs no import. The software license covers code. The comic and artwork retain their respective rights.
+The optional [image archive](https://github.com/Condufunder/Condu-Extensions/releases/tag/condu-manhwa-v1.1.0) contains the numbered WebP folders. The [original image archive](https://github.com/Condufunder/Condu-Extensions/releases/tag/condu-manhwa-v1.0.0) is still available. The manual import workflow verifies this release and refuses to overwrite an existing page directory. A normal build uses the checked-in files and needs no import. The software license covers code. The comic and artwork retain their respective rights.
 
 ## ComixTo Plus
 

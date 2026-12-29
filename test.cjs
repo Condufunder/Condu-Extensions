@@ -76,12 +76,14 @@ test('one named repo, three native extensions and matching install URL',async()=
 test('Condu manhwa has a Chapter 1 shortcut and a searchable, distinct comic edition',async()=>{
   const {source,calls}=run(manhwa)
   assert.equal(manifest.sources.find(s=>s.id===manhwa).name,'Condu manhwa')
-  assert.match(read('index.html','utf8'),/Condu manhwa <small>v1\.0\.0/)
+  assert.match(read('index.html','utf8'),/Condu manhwa <small>v1\.1\.0/)
   const [books,first]=await source.getDiscoverSections()
   assert.equal(books.type,2)
   assert.equal(first.type,3)
   const [book]=(await source.getDiscoverSectionItems(books)).items
   assert.equal(book.title,'Reverend Insanity')
+  assert.equal(book.mangaId,'reverend-insanity')
+  assert.match(book.subtitle,/Sequential Edition/)
   assert.equal(book.type,'prominentCarouselItem')
   assert.equal((await source.getDiscoverSectionItems(books,{page:2})).items.length,0)
   assert.equal((await source.getDiscoverSectionItems({id:'unknown'})).items.length,0)
@@ -94,8 +96,8 @@ test('Condu manhwa has a Chapter 1 shortcut and a searchable, distinct comic edi
   assert.equal(start.type,'chapterUpdatesCarouselItem')
   assert.equal(start.mangaId,book.mangaId)
   assert.equal(start.chapterId,(await source.getChapters(manga))[0].chapterId)
-  assert.equal((await source.getChapterDetails({sourceManga:manga,chapterId:start.chapterId})).pages.length,14)
-  for (const title of ['','reverend  insanity','MASTER OF GU','Fang Yuan','Gu Zhen Ren','蛊真人']) {
+  assert.equal((await source.getChapterDetails({sourceManga:manga,chapterId:start.chapterId})).pages.length,12)
+  for (const title of ['','reverend  insanity','MASTER OF GU','Sequential Edition','Fang Yuan','Gu Zhen Ren','蛊真人']) {
     const hits=await source.getSearchResults({title})
     assert.deepEqual(Array.from(hits.items,item=>item.mangaId),[book.mangaId])
   }
@@ -104,7 +106,7 @@ test('Condu manhwa has a Chapter 1 shortcut and a searchable, distinct comic edi
   await assert.rejects(source.getChapterDetails({sourceManga:manga,chapterId:'../../hidden'}))
   assert.equal(calls.length,0)
 })
-test('Condu manhwa returns all 200 chapters and 2174 distinct original JPEGs without a lookup',async()=>{
+test('Condu manhwa returns the same 200 chapter IDs and 2400 ordered Sequential Edition pages without a lookup',async()=>{
   const {source,calls}=run(manhwa)
   const item=(await source.getSearchResults({title:'Reverend Insanity'})).items[0]
   const manga=await source.getMangaDetails(item.mangaId)
@@ -118,21 +120,25 @@ test('Condu manhwa returns all 200 chapters and 2174 distinct original JPEGs wit
   for(const chapter of chapters) {
     const {chapNum:n,chapterId}=chapter
     assert.equal(chapter.sortingIndex,n)
+    assert.equal(chapterId,'ri-'+String(n).padStart(3,'0'))
     const details=await source.getChapterDetails({chapterId,sourceManga:{mangaId:manga.mangaId}})
     assert.equal(details.id,chapterId)
     assert.equal(details.mangaId,manga.mangaId)
     assert.equal(details.type,'images')
-    assert.ok(details.pages.length>0)
+    assert.equal(details.pages.length,12)
     for (const [j,page] of details.pages.entries()){
-      const file=manhwa+'/ri/'+String(n).padStart(3,'0')+'/'+String(j+1).padStart(2,'0')+'.jpg'
+      const file=manhwa+'/sequential/'+String(n).padStart(3,'0')+'/'+String(j+1).padStart(2,'0')+'.webp'
       assert.equal(page,url+'/'+file)
       const bytes=read(file)
-      assert.equal(bytes.readUInt16BE(0),0xffd8)
-      assert.equal(bytes.readUInt16BE(bytes.length-2),0xffd9)
+      assert.equal(bytes.toString('ascii',0,4),'RIFF')
+      assert.equal(bytes.toString('ascii',8,12),'WEBP')
+      assert.equal(bytes.readUInt32LE(4)+8,bytes.length)
       seen.add(require('node:crypto').createHash('sha256').update(bytes).digest('hex'))
     }
   }
-  assert.equal(seen.size,2174)
+  assert.equal(seen.size,2400)
+  const digest=require('node:crypto').createHash('sha256').update([...seen].join('\n')).digest('hex')
+  assert.equal(digest,'cb405ce941112679551235e001059f49ce734c4f27ab77582145f80513d758d2')
   assert.equal(calls.length,0)
 })
 const ch=(id,number,team,volume,language='en')=>({id,number,group:team?{name:team}:null,
