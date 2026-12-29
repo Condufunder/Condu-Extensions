@@ -812,13 +812,27 @@ async function chapterSite(pages,options={}) {
   const epoch=Date.now()
   let html='',now=0
   const dom=run(comic,{},new Map(),{scheduleRequest:async()=>[{status:200},ab(html)]}).source
-  const trees=await Promise.all(pages.map(page=>{
+  const parseTrees=pages=>Promise.all(pages.map(page=>{
     html='<html><body>'+page+'</body></html>'
     return dom.fetchCheerio({})
   }))
+  const toolbar=(page,order)=>page.replace('<h2>Chapters</h2>',
+    '<div class="mchap-toolbar__sort"><button aria-pressed="true" title="Sort by chapter ('+order+')">Chapter</button></div>')
+  const normal=await parseTrees(options.sort ? pages.map(p=>toolbar(p,'desc')) : pages)
+  let ascending
+  if(options.sort) {
+    const releases=pages.flatMap(p=>p.match(/<li\b.*?<\/li>/g)).reverse()
+    // The oldest page has 20 rows in ascending order, but the last
+    // descending page only has 18. Ties can cross the boundary.
+    ascending=await parseTrees(pages.map((_,i)=>toolbar(listHtml(
+      releases.slice(i*20,i*20+20),i+1,releases.length),'asc')))
+  }
   const app=run(comic,{},options.state||new Map(),{
+    sleep:options.sleep,
     scheduleRequest:async request=>{
       calls.push(request.url)
+      if(calls.length===2 && options.stuck)return new Promise(()=>{})
+      if(calls.length===2 && options.error)throw options.error
       return [{status:options.status||200,headers:{}},ab(options.html||'<html><body><main></main></body></html>')]
     },
     executeInWebView:async view=>{
@@ -827,7 +841,7 @@ async function chapterSite(pages,options={}) {
       if(view.inject.includes('window.__comixResult__')) return {result:options.nativeRows||[]}
       let current=Number(new URL(view.source.baseUrl).searchParams.get('page')||1)
       if (options.restartAtFirst && views.length>1) current=1
-      let changeAt=0, destination, stalePage=0, staleUntil=0
+      let trees=normal,changeAt=0,destination,staleTree,staleUntil=0
       function adapt(el){
         if(!el.length)return null
         return {
@@ -836,12 +850,22 @@ async function chapterSite(pages,options={}) {
           closest:s=>adapt(el.closest(s)),
           querySelector:s=>adapt(el.find(s).first()),
           querySelectorAll:s=>{
-            const tree=(staleUntil>now && (s==='.mchap-list .mchap-row'||s.includes('-chapter-'))) ? trees[stalePage-1](s) : el.find(s)
+            const tree=(staleUntil>now && (s==='.mchap-list .mchap-row'||s.includes('-chapter-'))) ? staleTree(s) : el.find(s)
             return tree.toArray().map(n=>adapt(trees[current-1](n)))
           },
           scrollIntoView(){},
           click(){
             assert.equal(el[0].name,'button')
+            if(el.attr('title')==='Sort by chapter (desc)'){
+              clicks.push('asc')
+              if(options.dropSort) return
+              staleTree=trees[current-1]
+              staleUntil=now+(options.stale||180)
+              current=1
+              trees=ascending
+              if(options.challengeOnSort)document.title='Just a moment...'
+              return
+            }
             const label=el.attr('aria-label')
             destination=label==='Last page'?pages.length:label==='Previous page'?current-1:Number(el.text())||current+1
             assert.ok(destination!==current && destination>=1 && destination<=pages.length)
@@ -865,7 +889,7 @@ async function chapterSite(pages,options={}) {
           now+=ms
           assert.ok(now<130000,'unbounded chapter wait')
           if(changeAt&&now>=changeAt){
-            stalePage=current
+            staleTree=trees[current-1]
             staleUntil=now+(options.stale||0)
             current=destination
             changeAt=0
@@ -924,6 +948,116 @@ function releasePages(withLast=false) {
     return html.replace('</nav>',newer+older+'</nav>')
   })
 }
+test('chapter 66 cutoff: the first view keeps Chapter 1 even if every later view is blank',async()=>{
+  const pages=releasePages(true)
+  const a=await chapterSite(pages,{sort:true,stallOnFirst:5,blankViews:[2,3],stale:480})
+  await a.change(await a.source.getSettingsForm(),'order','Group 5 > Group 1')
+  const out=await a.source.getChapters(a.manga)
+  assert.equal(out.at(-1).chapNum,0)
+  assert.equal(out[0].chapNum,96)
+  assert.equal(a.clicks[0],'asc')
+  assert.equal(a.find(await a.source.getSettingsForm(),'list_status').value,'Ch. 1 included')
+  assert.match(out[0].title,/Partial list/)
+  const first=out.find(r=>r.chapNum===1)
+  assert.equal(first.chapterId,'900965')
+  assert.ok(out.every((r,i)=>i===0 || out[i-1].chapNum>r.chapNum))
+  const b=await chapterSite(pages,{sort:true,state:a.state})
+  b.source.capturePages=async url=>{
+    assert.equal(url,comixHome+titlePath+'/900965-chapter-1')
+    return pageExample
+  }
+  assert.equal((await b.source.getChapterDetails({...first,additionalInfo:undefined})).id,first.chapterId)
+  assert.equal(b.calls.length,0)
+  const full=await b.source.getChapters(b.manga)
+  assert.equal(full.length,98)
+  assert.ok(!full.some(r=>/partial/i.test(r.title)))
+  const saved=JSON.parse(b.state.get('comixtoplus.v1.index.abc12'))
+  assert.equal(saved.next,0)
+  assert.equal(new Set(saved.rows.map(row=>row[0])).size,418)
+})
+test('a 2.2.4 checkpoint ending at 66 repairs the opening without losing the 100 saved releases',async()=>{
+  const pages=releasePages(true)
+  const old=await chapterSite(releasePages(),{stallOnFirst:5,blankViews:[2,3]})
+  const cutoff=await old.source.getChapters(old.manga)
+  assert.equal(cutoff.at(-1).chapNum,66)
+  assert.equal(old.find(await old.source.getSettingsForm(),'list_status').value,'Starts at Ch. 66')
+  const key='comixtoplus.v1.index.abc12'
+  const saved=JSON.parse(old.state.get(key))
+  assert.equal(saved.rows.length,100)
+  saved.tail=0
+  delete saved.pinned
+  old.state.set(key,JSON.stringify(saved))
+  const a=await chapterSite(pages,{state:old.state,sort:true,blankViews:[2,3]})
+  const repaired=await a.source.getChapters(a.manga)
+  assert.ok(repaired.some(r=>r.chapNum===1))
+  assert.ok(repaired.some(r=>r.chapNum===66))
+  assert.equal(a.calls[0],comixHome+titlePath)
+  assert.deepEqual(JSON.parse(a.state.get(key)).rows.slice(0,100),saved.rows)
+  const b=await chapterSite(pages,{sort:true,state:old.state})
+  assert.equal((await b.source.getChapters(b.manga)).length,98)
+  assert.ok(b.calls[0].endsWith('?page=6'))
+})
+test('the last list reports a filtered Chapter 1 separately and clearing chapter lists clears that status',async()=>{
+  const a=await chapterSite([listHtml([release(31,2,'A'),release(30,1,'B')])])
+  const form=await a.source.getSettingsForm()
+  await a.select(form,'filter','Only listed groups')
+  await a.change(form,'names','A')
+  assert.deepEqual(values(await a.source.getChapters(a.manga)),['31'])
+  assert.equal(a.find(form,'list_status').value,'Ch. 1 filtered')
+  await a.registry.get(a.find(form,'clear_lists').onSelect)()
+  assert.equal(a.find(form,'list_status').value,'None')
+})
+test('upgrading an unfinished list never mixes a different first page of the same size',async()=>{
+  const pages=releasePages(true)
+  const old=await chapterSite(releasePages(),{stallOnFirst:5,blankViews:[2,3]})
+  await old.source.getChapters(old.manga)
+  const key='comixtoplus.v1.index.abc12'
+  const saved=JSON.parse(old.state.get(key))
+  saved.tail=0
+  delete saved.pinned
+  old.state.set(key,JSON.stringify(saved))
+  pages[0]=pages[0].replace('900000-chapter-96','888880-chapter-96')
+  const fresh=await chapterSite(pages,{state:old.state,sort:true,noResult:[2,3]})
+  const out=await fresh.source.getChapters(fresh.manga)
+  assert.ok(out.some(r=>r.chapNum===1))
+  assert.ok(!out.some(r=>r.chapNum===66))
+  const records=JSON.parse(fresh.state.get(key))
+  assert.equal(records.rows[0][0],'888880')
+  assert.equal(records.next,2)
+})
+test('Last works in the first view without a working sort button and verification still stops a refresh',async()=>{
+  const pages=releasePages(true)
+  for(const sort of [true,false]) {
+    const a=await chapterSite(pages,{sort,dropSort:true,blankViews:[2,3],stale:480})
+    const out=await a.source.getChapters(a.manga)
+    assert.equal(out.at(-1).chapNum,0)
+    assert.ok(out.some(r=>r.chapNum===1))
+    assert.ok(out.some(r=>r.chapNum===96))
+    assert.ok(a.clicks.includes(21))
+    assert.match(out[0].title,/Partial list/)
+  }
+  const b=await chapterSite(pages,{sort:true,challengeOnSort:true})
+  await assert.rejects(b.source.getChapters(b.manga),/verification/i)
+  assert.equal(b.calls.length,1)
+})
+test('a stalled middle request returns the verified opening within budget, preserving access errors',{timeout:6000},async()=>{
+  const pages=releasePages(true)
+  const times=[]
+  const a=await chapterSite(pages,{sort:true,stuck:true,batchMs:5600,sleep:async seconds=>{
+    times.push(seconds)
+    if(seconds===45)return new Promise(()=>{})
+  }})
+  const out=await a.source.getChapters(a.manga)
+  assert.ok(times.some(t=>t>0 && t<=11))
+  assert.ok(out.some(r=>r.chapNum===1))
+  assert.equal(a.calls.length,2)
+  const b=await chapterSite(pages,{sort:true,error:new Error('The request timed out.')})
+  assert.ok((await b.source.getChapters(b.manga)).some(r=>r.chapNum===1))
+  for(const error of [new Error('HTTP 429'),{type:'cloudflareError'}]){
+    const c=await chapterSite(pages,{sort:true,error})
+    await assert.rejects(c.source.getChapters(c.manga),e=>e===error)
+  }
+})
 test('21 pages and 418 releases, including a group split across pages and a missed click',async()=>{
   const pages=releasePages()
   const numbers=[...Array.from({length:95},(_,i)=>96-i),1.1,1,0]
@@ -942,7 +1076,10 @@ test('21 pages and 418 releases, including a group split across pages and a miss
   assert.equal(new Set(values(await source.getChapters(manga))).size,418)
 })
 test('slow Comix refresh that used to stop at chapter 41 includes the actual chapter 1 upload',async()=>{
-  const pages=releasePages(true)
+  // No clickable sort or Last in this layout. Keep the separate
+  // last-page fallback covered for a known-width chapter panel.
+  const pages=releasePages(true).map(html=>html.replace('<h2>Chapters</h2>',
+    '<div class="mchap-toolbar__sort"></div>').replace('<button aria-label="Last page"></button>',''))
   const a=await chapterSite(pages,{batchMs:8500,stallOnSecond:10})
   const initial=await a.source.getChapters(a.manga)
   const first=initial.find(r=>r.chapNum===1)
@@ -977,22 +1114,24 @@ test('a v2.2.3 checkpoint ending at 41 opens the oldest page on upgrade and resu
   const saved=JSON.parse(old.state.get(key))
   assert.equal(saved.rows.length,200)
   delete saved.tail
+  delete saved.pinned
   old.state.set(key,JSON.stringify(saved))
   const a=await chapterSite(releasePages(true),{state:old.state,restartAtFirst:true})
   const out=await a.source.getChapters(a.manga)
-  assert.ok(a.calls[0].endsWith('?page=21'))
+  assert.equal(a.calls[0],comixHome+titlePath)
+  assert.ok(a.clicks.includes(21))
   assert.equal(out.length,98)
   assert.equal(out.at(-2).chapNum,1)
   assert.equal(new Set(JSON.parse(a.state.get(key)).rows.map(r=>r[0])).size,418)
 })
-test('Comix reads the beginning even on a slow first batch and a fresh view that starts at page 1',async()=>{
+test('Comix reads the beginning in one view even when the first batch uses the entire budget',async()=>{
   const a=await chapterSite(releasePages(true),{batchMs:17000,restartAtFirst:true,stale:360})
   const form=await a.source.getSettingsForm()
   await a.change(form,'order','Group 5 > Group 1')
   const out=await a.source.getChapters(a.manga)
   assert.equal(out.find(r=>r.chapNum===1).chapterId,'900965')
   assert.ok(out.some(r=>r.chapNum===96))
-  assert.equal(a.calls.length,2)
+  assert.equal(a.calls.length,1)
   assert.ok(a.clicks.includes(21))
   assert.match(out[0].title,/Partial list/)
 })

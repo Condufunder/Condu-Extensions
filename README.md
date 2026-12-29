@@ -10,7 +10,7 @@ https://condufunder.github.io/Condu-Extensions
 
 ## Migrating
 
-Look for **Condu’s Extensions** with **Condu manhwa 1.0.0**, **Ranobes Reader 2.0.1** and **ComixTo Plus 2.2.4**. Paperback can keep showing the old repository headings until you remove those repository entries. The 0.8 repositories remain available separately. Keep your library, backups and downloads while confirming the new sources work. Refresh a title’s chapters and use Add Source to rematch it if needed. Existing source IDs are retained. The app may store preferences, downloads and reading progress separately by version or repository. Reading position inside a chapter can change with the reading format.
+Look for **Condu’s Extensions** with **Condu manhwa 1.0.0**, **Ranobes Reader 2.0.1** and **ComixTo Plus 2.2.5**. Paperback can keep showing the old repository headings until you remove those repository entries. The 0.8 repositories remain available separately. Keep your library, backups and downloads while confirming the new sources work. Refresh a title’s chapters and use Add Source to rematch it if needed. Existing source IDs are retained. The app may store preferences, downloads and reading progress separately by version or repository. Reading position inside a chapter can change with the reading format.
 
 ## Condu manhwa
 
@@ -71,7 +71,9 @@ Update **ComixTo Plus** under **Condu’s Extensions**. Open the title, tap **�
 
 Version 2.2.1 retries a blank first page, accepts compact chapter links and checks the title ID, release ID and displayed range. If the chapter panel still has no links, the extension can try the original source’s chapter reader. Each newly listed chapter carries its verified path so opening it after a restart can skip an extra list fetch.
 
-Starting with 2.2.4, when Comix provides numbered pages and a release count, the extension can load both the newest and oldest chapters before filling in the middle. If **Read** still shows a later chapter, select **Chapter 1** in the chapter list. Some series also have a prologue numbered 0.
+In 2.2.5 the first web view saves the latest page and uses Comix’s oldest-first sort or Last button to get the opening chapters before filling the middle. Refreshing a previous list that stopped early checks the opening again. Select **Chapter 1** directly if **Read** still shows a later chapter. Some series have a prologue numbered 0.
+
+In ComixTo Plus, open **Source Settings → Settings → Chapter lists → Last list**. **Ch. 1 included** means the last list returned to Paperback contained that chapter. **Ch. 1 filtered** means you can change **Group filter** to **Off** and refresh the title. The status is local, contains no title or URL, and may change when another series refreshes. **Last page request** reports image loading separately.
 
 **Partial list** means some releases are still missing. Use **Refresh Chapters** to continue from the saved position, especially before reading past a gap. Each pass normally adds up to 480 releases, fewer on a slow connection. Several groups may share a chapter number. As more releases arrive, your preferred group can replace a fallback. **Saved list** means the extension is showing a previous copy. **Alternate list** means the original reader found links but could not confirm the total.
 
