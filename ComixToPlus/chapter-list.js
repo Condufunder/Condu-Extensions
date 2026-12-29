@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Runs inside Paperback's WebView. Read only the title's rendered list. The
 // site can render rows without calling JSON.parse in the main page context.
-async function readComixChapters(hid, page, offset, total, previous, limit) {
+async function readComixChapters(hid, page, offset, total, previous, limit, backWidth) {
   const rows = [], seen = new Set(previous)
+  const step = backWidth ? -1 : 1
+  let width
   const started = Date.now()
   let advanced = started, clicked = 0, retried = false, scrolled = false
   let seekFrom = 0, seekTime = 0, seekAttempts = 0, sawItems = false, reason
-  const finish = (issue, next) => JSON.stringify({rows, total, issue, next, page})
+  const finish = (issue, next) => JSON.stringify({rows, total, issue, next, page, width})
   const text = el => (el?.textContent || '').replace(/\s+/g, ' ').trim()
   const number = str => {
     const match = str.match(/-?\d+(?:\.\d+)?/)
@@ -57,11 +59,20 @@ async function readComixChapters(hid, page, offset, total, previous, limit) {
       const current = Number(text(footer?.querySelector('[aria-current="page"],.npager__num.is-active'))) ||
         (range && Number(range[1])===1 ? 1 : 0)
       const buttons = Array.from(footer?.querySelectorAll('button') || []).filter(b => !b.disabled)
-      const numbered = buttons.find(b => text(b) === String(page+1))
-      const next = buttons.find(b => /^next\b/i.test(b.getAttribute('aria-label') || b.getAttribute('title') || text(b)))
+      const label = b => b.getAttribute('aria-label') || b.getAttribute('title') || text(b)
+      const last = buttons.find(b => /^last\b/i.test(label(b)))
+      const numbered = buttons.find(b => text(b) === String(page+step))
+      const directionLabel = backWidth ? /^previous\b/i : /^next\b/i
+      const next = buttons.find(b => directionLabel.test(label(b)))
       const end = offset+items.length
-      const rightPage = (!current || current===page) && (!range ||
-        (Number(range[1])===offset+1 && Number(range[2])===end && end<=Number(range[3])))
+      // On the return trip offset includes both ends. The displayed range
+      // must match the exact page, including a shorter final page.
+      const start = backWidth ? (page-1)*backWidth : offset
+      if (items.length && range && total && Number(range[3])!==total) return finish('changed')
+      const rightPage = (!current || current===page) && (range ?
+        Number(range[1])===start+1 && Number(range[2])===start+items.length &&
+          start+items.length<=Number(range[3]) && (!backWidth || Number(range[2])===Math.min(page*backWidth,total))
+        : !backWidth)
       if (!items.length && !offset && now-started>1200 &&
           /\bno chapters? (?:found|available|yet)|\b0 chapters\b/i.test(text(panel))) return finish('empty')
       if (!items.length && /\btoo many requests\b|\brate limited\b/i.test(text(panel))) return finish('limited')
@@ -78,11 +89,17 @@ async function readComixChapters(hid, page, offset, total, previous, limit) {
           const n=Number(text(b))
           return n>0 && (n-current)*direction>0 && (page-n)*direction>=0
         }).sort((a,b)=>Math.abs(Number(text(a))-page)-Math.abs(Number(text(b))-page))
-        if (targets.length && seekAttempts<2) {
+        // A fresh view can ignore ?page=N. Use the site's Last page
+        // control when the destination is closer to the end.
+        const lastPage=backWidth && Math.ceil(total/backWidth)
+        const useLast=last && lastPage && current<page && lastPage-page<page-current &&
+          (!targets.length || lastPage-page<page-Number(text(targets[0])))
+        const target=useLast?last:targets[0]
+        if (target && seekAttempts<2) {
           seekAttempts++
           seekFrom=current
           seekTime=now
-          targets[0].click()
+          target.click()
         }
       } else if (items.length && rightPage && now-advanced>=240) {
         const batch = items.map(readRow)
@@ -92,19 +109,20 @@ async function readComixChapters(hid, page, offset, total, previous, limit) {
         if (batch.some(r=>!r)) reason='links'
         else if(ids.size!==items.length || batch.some(r=>seen.has(r.id))) reason='repeated'
         else {
-          if (range) {
-            if (total && total!==Number(range[3])) return finish('changed')
-            total=Number(range[3])
-          }
-          for (const r of batch) { rows.push(r); seen.add(r.id) }
+          if (range) total=Number(range[3])
+          if (range && page===1 && !offset && items.length<total &&
+              (last || panel.querySelector('.mchap-toolbar__sort'))) width=items.length
+          for (const r of batch) seen.add(r.id)
+          if (backWidth) rows.unshift(...batch)
+          else rows.push(...batch)
           offset=end
           if (total ? offset===total : !next && !numbered) return finish()
-          page++
+          clicked=page
+          page+=step
           // Hand verified links to Paperback regularly instead of waiting for
           // a large title to finish inside one temporary WebView.
-          if (now-started>=6800 || rows.length>=limit || !(next||numbered)) return finish(null,page)
+          if (now-started>=6800 || rows.length+(backWidth||1)>limit || !(next||numbered)) return finish(null,page)
           advanced=now
-          clicked=page-1
           retried=false
           const button=numbered||next
           button.click()

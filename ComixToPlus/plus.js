@@ -185,7 +185,7 @@ function settings(page,userAgent) {
         if (latestReaderRequest) delete latestReaderRequest.path
         save('readerStatus','None')
       })
-    ],'Partial list means more releases are available. Refresh Chapters to continue. Clearing saved lists restarts the next refresh and keeps your library and group choices.'),
+    ],'Partial list means some chapters are still missing. Use Refresh Chapters to fill gaps between the opening and latest chapters. Clearing lists restarts the next refresh and keeps your library and group choices.'),
     translationSection(page),
     section('versions','Chapter Versions',[
       toggle('one','One Version Only'), toggle('dedupe','Remove Duplicate Chapters'),
@@ -317,13 +317,13 @@ async function loadReleases(manga) {
     const rows = typeof Application.sleep === 'function' ? await Promise.race([result,timeout()]) : await result
     if (!rows.length) throw Error('Comix returned no chapters. Use Open Comix in ComixTo Plus settings, check the title there, then refresh chapters.')
     const entries = new Map()
-    for (const raw of rows) {
+    for (const [index,raw] of rows.entries()) {
       const number = Number(raw.chapNum)
       if (!raw.plusId || !/^title\/[^/]+\/[^/]+$/.test(raw.chapterId)) continue
       const group = raw.plusGroup || ''
       const row = { id:String(raw.plusId), group, volume:raw.volume,
         langCode:language(raw.langCode), chapNum:Number.isFinite(number) ? number : raw.chapNum }
-      entries.set(row.id, { row, raw })
+      entries.set(row.id, { row, raw, older:!!state.tail && index>=rows.length-state.tail })
     }
     if (!entries.size && rows.length) throw Error('Unexpected Comix chapter links. Refresh Chapters.')
     entries.notice=state.notice
@@ -355,9 +355,13 @@ base.getChapters = async manga => {
     follow:option('follow'), all:rule.all, priority:[...rule.picks.filter(Boolean),...names(option('order'))],
     last:stored('last',[]).filter(r => r.id === id).map(r => [r.lang,r.group])
   })
+  // Mark the gap after filtering and choosing groups. Otherwise the
+  // notification could disappear with a discarded duplicate release.
+  const gap=winners.findIndex(row=>entries.get(row.id).older)
   return winners.map((row,i) => {
     const { raw } = entries.get(row.id)
-    const notice=(i===0 || i===winners.length-1) ? entries.notice : undefined
+    const notice=gap>0 && (i===gap || i===gap-1) ? 'Partial list · Refresh Chapters to fill the gap' :
+      (i===0 || i===winners.length-1) ? entries.notice : undefined
     const title=[raw.plusTitle,notice].filter(Boolean).join(' · ') || undefined
     return { chapterId:row.id, sourceManga:manga, langCode:row.langCode, chapNum:row.chapNum,
       additionalInfo:{comixPath:raw.chapterId}, title, version:groupName(row.group), volume:row.volume ?? 0,
