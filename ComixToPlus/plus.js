@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// The stock 0.9 source handles browsing, site requests and reading. The Plus
-// layer handles Paperback IDs, translation selection and local settings.
+// The Plus layer keeps the stock 0.9 browser and page mapper, and handles
+// Paperback IDs, chapter selection, reader recovery and local settings.
 const namespace = 'comixtoplus.v1.'
 const defaults = { one:true, dedupe:true, bridge:true, follow:true, order:'', filter:'off', names:'',
   showAliases:true, translateCard:false, showForYou:true, recentPicks:true }
@@ -67,16 +67,19 @@ base.requestManager.interceptResponse = async (req,res,data) => {
   }
   return handleResponse(req,res,data)
 }
+function siteRow(page,userAgent,id,title,url) {
+  const request = {method:'GET',url,headers:{'user-agent':userAgent}}
+  return item('webViewRow','open_'+id,title,{
+    request,
+    onComplete:page.selector('finish_'+id,cookies => rememberCheck(request,cookies)),
+    onCancel:page.selector('cancel_'+id,()=>{})
+  })
+}
 function verificationSettings(page,userAgent) {
-  const request = {method:'GET',url:comixHome,headers:{'user-agent':userAgent}}
   const check = cookieJar.cookiesForUrl(comixHome).find(c => c.name==='cf_clearance')
   const status = !check ? 'None' : check.expires ? 'Saved' : 'Session only'
   const items = [
-    item('webViewRow','open_comix','Open Comix',{
-      request,
-      onComplete:page.selector('finish_comix', cookies => rememberCheck(request,cookies)),
-      onCancel:page.selector('cancel_comix', () => {})
-    }),
+    siteRow(page,userAgent,'comix','Open Comix',comixHome),
     item('labelRow','verification_state','Verification cookie',{isSelectable:false,value:status})
   ]
   if (check) items.push(page.button('forget_check','Forget verification',() => {
@@ -149,6 +152,22 @@ function seriesList(page) {
     'Open a series for title and translation choices. Refresh its chapters to list groups. Your title and group choices stay saved.')]
 }
 
+function readerSettings(page,userAgent) {
+  const data=stored('readerStatus','None')
+  const value=typeof data==='string'?data:data.label || 'None'
+  const items=[item('labelRow','reader_status','Last page request',{isSelectable:false,value})]
+  // Reuse only a path checked against both IDs. Never open an arbitrary
+  // stored URL or request the full chapter list just to render this form.
+  if (typeof data.hid==='string' && typeof data.cid==='string') {
+    const {hid,cid}=data
+    let path=latestReaderRequest?.path
+    if (!releasePath(path,hid,cid)) path=chapterIndex(hid)?.rows.find(row=>row.id===cid)?.url
+    if (releasePath(path,hid,cid)) items.push(
+      siteRow(page,userAgent,'failed','Open failed chapter in Comix',comixHome+path.slice(1)))
+  }
+  return section('reader','Reader',items,
+    'A page count means Paperback received the image links. Incomplete means some pages were missing. Check the upload in Comix or choose another version. Preloading can update this status.')
+}
 function settings(page,userAgent) {
   const toggle = (key, title) => page.toggle(key,title,option(key),value => {
     save(key, Boolean(value))
@@ -159,11 +178,13 @@ function settings(page,userAgent) {
       page.link('for_you','For You',pickSettings)
     ],'Choose favorite genres, rate suggestions or restore hidden titles.'),
     verificationSettings(page,userAgent),
-    section('reader','Reader',[
-      item('labelRow','reader_status','Last page request',{isSelectable:false,value:stored('readerStatus','None')})
-    ],'Page links means Comix returned the list of images. Paperback still has to download them. Preloading another chapter can update this status.'),
+    readerSettings(page,userAgent),
     section('chapterIndex','Chapter lists',[
-      page.button('clear_lists','Clear saved chapter lists',clearIndexes)
+      page.button('clear_lists','Clear saved chapter lists',()=>{
+        clearIndexes()
+        if (latestReaderRequest) delete latestReaderRequest.path
+        save('readerStatus','None')
+      })
     ],'Partial list means more releases are available. Refresh Chapters to continue. Clearing saved lists restarts the next refresh and keeps your library and group choices.'),
     translationSection(page),
     section('versions','Chapter Versions',[
@@ -343,6 +364,58 @@ base.getChapters = async manga => {
       publishDate:raw.publishDate, sortingIndex:row.chapNum }
   })
 }
+class ReaderError extends Error {
+  constructor(status,message) { super(message); this.readerStatus=status }
+}
+
+// The stock page mapper expects a serialized page list inside a serialized
+// envelope. Keep its normal bootstrap and the rendered fallback in one view.
+// Search and the title page still use their original WebView.
+const originalView=base.runProxiedWebView.bind(base)
+base.runProxiedWebView=async (url,bootstrap)=>{
+  const chapter=/^https:\/\/comix\.li\/title\/([^/?#]+)\/(\d+)-chapter-[^/?#]+$/.exec(url)
+  if (!chapter) return originalView(url,bootstrap)
+  const hid=chapter[1].split('-')[0], cid=chapter[2]
+  if (!releasePath('/'+url.slice(comixHome.length),hid,cid))
+    throw new ReaderError('Invalid link','Refresh Chapters to update this upload.')
+  const [res,buffer]=await Application.scheduleRequest({url,method:'GET'})
+  checkChapterAccess(res.status)
+  if (res.status<200 || res.status>=300)
+    throw new ReaderError('HTTP '+res.status,'Could not open this chapter (HTTP '+res.status+').')
+  let html=Application.arrayBufferToUTF8String(buffer)
+  if (/<title[^>]*>\s*(?:just a moment|performing security verification)/i.test(html))
+    checkChapterAccess(200,'verification')
+  // Preserve the document's markup. Loading the page styles gives the
+  // reader its real layout, while Paperback downloads the images separately.
+  html=html.replace(/<head\b[^>]*>/i,head=>head+'<script>'+bootstrap+'</script>')
+  const view=await Application.executeInWebView({
+    source:{html,baseUrl:url,loadCSS:true,loadImages:false,userAgent:await Application.getDefaultUserAgent()},
+    storage:{cookies:cookieJar.cookiesForUrl(url)},
+    inject:'return '+pageView+'('+JSON.stringify(hid)+','+JSON.stringify(cid)+')'
+  })
+  let data=view?.result
+  for(let i=0;i<2 && typeof data==='string';i++) {
+    try { data=JSON.parse(data) } catch { data=null; break }
+  }
+  if (!data || typeof data!=='object') throw new ReaderError('Empty web view',
+    'Paperback returned no page links from its web view. Check the upload in ComixTo Plus settings.')
+  checkChapterAccess(200,data.reason)
+  if (data.reason==='empty') throw new ReaderError('No numbered pages',
+    'The Comix reader showed no numbered pages. Check this upload or try another version.')
+  if (data.reason==='other') throw new ReaderError('Different upload',
+    'The reader opened a different upload. Refresh Chapters and choose this chapter again.')
+  if (data.reason==='missing') throw new ReaderError('Reader did not appear',
+    'The Comix reader did not appear. Check this chapter in Open Comix.')
+  if (data.reason==='incomplete') {
+    const count=Number.isSafeInteger(data.loaded) && Number.isSafeInteger(data.expected) ?
+      ' '+data.loaded+'/'+data.expected : ''
+    throw new ReaderError('Incomplete'+count,
+      'Comix returned an incomplete chapter'+count+'. Retry or choose another version.')
+  }
+  if(!data.pages?.items?.length) return
+  return JSON.stringify({pages:JSON.stringify({result:{pages:data.pages}})})
+}
+
 // Paperback may restore only a chapter ID. Look for an exact, validated
 // release in the on-device index before asking for the entire list again.
 function knownRelease(chapter,id,cid) {
@@ -379,6 +452,7 @@ async function openChapter(chapter,id,cid) {
       if (done) return
       if (!result) throw Error('That upload is no longer listed. Refresh Chapters to find another version.')
     }
+    token.path='/'+result.raw.chapterId
     lookup=false
     status('Waiting for page links')
     const details=await stock.details({...chapter,chapterId:result.raw.chapterId})
@@ -407,7 +481,13 @@ async function openChapter(chapter,id,cid) {
     }
     return {...details,id:cid,mangaId:chapter.sourceManga.mangaId}
   } catch (error) {
-    status(error?.type==='cloudflareError'?'Verification needed':failure)
+    if (error instanceof ReaderError) failure=error.readerStatus
+    else if (error?.type==='cloudflareError' || /needs website verification/i.test(error?.message))
+      failure='Verification needed'
+    else if (/\b429\b/.test(error?.message)) failure='Rate limited (429)'
+    else if (/\b403\b/.test(error?.message)) failure='Access denied (403)'
+    const hid=id.split('-')[0]
+    status(releasePath(token.path,hid,cid) ? {label:failure,hid,cid} : failure)
     throw error
   } finally { done=true }
 }
