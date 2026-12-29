@@ -1351,5 +1351,154 @@ test('reader startup makes one document request for a saved release and handles 
   await assert.rejects(a.source.getChapterDetails({...chapter,additionalInfo:undefined}),/no page links/i)
   assert.deepEqual(calls,[comixHome+titlePath+'/661-chapter-1'])
   assert.deepEqual(views,calls)
-  assert.equal(await readerStatus(a),'No page links')
+  assert.equal(await readerStatus(a),'Empty web view')
+  const restored=run(comic,{},site.state)
+  const form=await restored.source.getSettingsForm()
+  const row=restored.find(form,'open_failed')
+  assert.equal(row.type,'webViewRow')
+  assert.equal(row.request.url,calls[0])
+  assert.doesNotMatch(site.state.get('comixtoplus.v1.readerStatus'),/https|title\/|chapter-/)
+  restored.source.capturePages=async()=>pageExample
+  await restored.source.getChapterDetails(chapter)
+  assert.equal(restored.find(form,'open_failed'),undefined)
+})
+
+// Simulate the long-strip reader. Only the current three numbered slots
+// have images. A page selection replaces those images on the next tick.
+function pageSite(options={}) {
+  const calls=[],views=[],moves=[]
+  const count=options.count??13
+  let now=0,first=1,move,clock=0,observe,visible=true
+  const src=n=>'https://images.example.invalid/c/'+n+'.jpg?size=full&lang=en'
+  const slot=n=>({
+    getAttribute:key=>key==='data-page'?String(n):null,
+    scrollIntoView:()=>{moves.push(n);move=n},
+    querySelector:selector=>{
+      if(!visible || !selector.includes('img') || n<first || n>=first+3 || n===options.gap) return null
+      const url=options.bad===n?'data:image/png;base64,AA':src(n)
+      return {src:url,currentSrc:'',alt:'Page '+n,getAttribute:k=>k==='src'?url:k==='alt'?'Page '+n:null}
+    }
+  })
+  const rows=Array.from({length:count},(_,i)=>slot(i+1))
+  const controls=rows.map((_,i)=>({
+    getAttribute:k=>k==='aria-label'?'Go to page '+(i+1):null,
+    click:()=>{moves.push(i+1);move=i+1}
+  }))
+  const reader={
+    querySelectorAll:sel=>sel.includes('data-page')?rows:[],
+    querySelector:()=>null,
+    textContent:options.message||''
+  }
+  const doc={
+    title:options.title||'Series · Ch.1',
+    querySelector:sel=>sel.includes('.rpage-main') && !options.noReader?reader:null,
+    querySelectorAll:sel=>sel.includes('data-page')&&!options.noReader?rows:
+      sel.includes('button')&&!options.noReader?controls:[],
+    body:{innerText:options.message||''}
+  }
+  const app=run(comic,{},new Map(),{
+    scheduleRequest:async req=>{
+      calls.push(req.url)
+      return [{status:options.status||200,headers:{}},ab(options.html||'<html><head></head><body><main></main></body></html>')]
+    },
+    executeInWebView:async view=>{
+      views.push(view)
+      const ctx={document:doc,URL,location:new URL(options.location||view.source.baseUrl),
+        Date:{now:()=>now},setTimeout:(fn,ms)=>{
+          assert.ok(++clock<1100,'WebView must stop waiting')
+          now+=ms
+          if(move){
+            first=move;move=0
+            if(options.brief){
+              visible=true
+              observe?.()
+              visible=false
+            }
+          }
+          queueMicrotask(fn)
+        }}
+      ctx.window=ctx
+      if(options.brief) ctx.MutationObserver=class {
+        constructor(fn){this.fn=fn}
+        observe(node){assert.equal(node,reader);observe=this.fn}
+        disconnect(){observe=null}
+      }
+      ctx.__comixResult__=options.pending ? new Promise(()=>{}) : Promise.resolve(options.native || {pages:null})
+      const script='(async()=>{'+view.inject+'})()'
+      const result=await vm.runInNewContext(script,ctx,{timeout:1000})
+      if(options.brief) assert.equal(observe,null)
+      return {result:options.double?JSON.stringify(result):result}
+    }
+  })
+  return {...app,calls,views,moves,src,elapsed:()=>now,read:()=>app.source.getChapterDetails(firstUpload)}
+}
+test('numbered reader gathers the entire chapter when the normal page list is empty',async()=>{
+  for (const count of [13,93]) {
+    const site=pageSite({count,double:count===93,native:'{"pages":null}'})
+    const details=await site.read()
+    assert.equal(details.pages.length,count)
+    assert.deepEqual(Array.from(details.pages,url=>url.split('#')[0]),Array.from({length:count},(_,i)=>site.src(i+1)))
+    assert.equal(site.calls.length,1)
+    assert.equal(site.views.length,1)
+    assert.equal(site.views[0].source.loadCSS,true)
+    assert.equal(site.views[0].source.loadImages,false)
+    assert.ok(site.moves.length>0 && site.moves.length<count)
+    assert.ok(site.elapsed()<8000)
+    assert.match(await readerStatus(site),new RegExp('^'+count+' page links'))
+    assert.ok(![...site.state.values()].join('').includes('images.example.invalid'))
+  }
+})
+test('numbered reader retains the native page result and handles structured and string responses',async()=>{
+  const pages={baseUrl:'https://example.invalid/base/',items:[{url:'1.png'},{url:'2.png'}]}
+  const original={pages:JSON.stringify({result:{pages}})}
+  for(const native of [JSON.stringify(original),original,{pages:{result:{pages}}},{pages:JSON.stringify({result:{result:{pages}}})}]) {
+    const site=pageSite({count:2,native})
+    const details=await site.read()
+    assert.deepEqual(Array.from(details.pages),['https://example.invalid/base/1.png','https://example.invalid/base/2.png'])
+    assert.equal(site.moves.length,0)
+  }
+})
+test('numbered reader rejects incomplete, unrelated or placeholder pages',async()=>{
+  for(const opts of [{gap:6},{bad:2},{location:'https://comix.li/title/abc12-test-title/888-chapter-2'}]) {
+    const site=pageSite(opts)
+    await assert.rejects(site.read(),/incomplete|different (chapter|upload)/i)
+    assert.ok(site.elapsed()<16000)
+    assert.equal(site.calls.length,1)
+    assert.equal(site.state.has('comixtoplus.v1.last'),false)
+    assert.match(await readerStatus(site),/incomplete|different (chapter|upload)/i)
+  }
+})
+test('numbered reader recovers a short or stalled capture and offers the exact failed release',async()=>{
+  for (const opts of [{pending:true},{brief:true},{native:{pages:{items:[{url:'https://example.invalid/x.jpg'}]}}}]) {
+    const site=pageSite(opts)
+    const details=await site.read()
+    assert.equal(details.pages.length,13)
+    assert.equal(details.pages[12],site.src(13))
+    assert.equal(site.calls.length,1)
+  }
+  const a=pageSite({gap:8})
+  await assert.rejects(a.read(),/incomplete/i)
+  const form=await a.source.getSettingsForm()
+  const row=a.find(form,'open_failed')
+  assert.equal(row.request.url,comixHome+titlePath+'/661-chapter-1')
+  assert.equal(row.request.method,'GET')
+  await a.registry.get(row.onCancel)()
+  assert.equal(a.calls.length,1)
+  // While stuck on page 8 the strip also mounts pages 9 and 10.
+  assert.equal(await readerStatus(a),'Incomplete 9/13')
+  await a.registry.get(a.find(form,'clear_lists').onSelect)()
+  assert.equal(a.find(form,'open_failed'),undefined)
+  assert.equal(await readerStatus(a),'None')
+})
+test('numbered reader distinguishes a missing reader, site verification and rate limiting',async()=>{
+  for(const [opt,hint] of [[{noReader:true},/reader did not appear/i],[{count:0},/no numbered pages/i],[{title:'Just a moment...'},/verification/i],
+    [{message:'Too many requests'},/429/],[{status:429},/429/],
+    [{html:'<html><title>Performing security verification</title></html>'},/verification/i]]) {
+    const site=pageSite(opt)
+    await assert.rejects(site.read(),hint)
+    assert.equal(site.calls.length,1)
+    assert.equal(site.moves.length,0)
+    if(opt.html||opt.status) assert.equal(site.views.length,0)
+    if(!opt.noReader) assert.match(await readerStatus(site),hint)
+  }
 })

@@ -10,7 +10,7 @@ https://condufunder.github.io/Condu-Extensions
 
 ## Migrating
 
-Look for **Condu’s Extensions** with **Ranobes Reader 2.0.1** and **ComixTo Plus 2.2.2**. Paperback can keep showing the old repository headings until you remove those repository entries. The 0.8 repositories remain available separately. Keep your library, backups and downloads while confirming the new sources work. Refresh a title’s chapters and use Add Source to rematch it if needed. Existing source IDs are retained. The app may store preferences, downloads and reading progress separately by version or repository. Reading position inside a chapter can change with the reading format.
+Look for **Condu’s Extensions** with **Ranobes Reader 2.0.1** and **ComixTo Plus 2.2.3**. Paperback can keep showing the old repository headings until you remove those repository entries. The 0.8 repositories remain available separately. Keep your library, backups and downloads while confirming the new sources work. Refresh a title’s chapters and use Add Source to rematch it if needed. Existing source IDs are retained. The app may store preferences, downloads and reading progress separately by version or repository. Reading position inside a chapter can change with the reading format.
 
 ## ComixTo Plus
 
@@ -67,13 +67,19 @@ If Comix asks for verification, use **Open Comix** below. If the error says **42
 
 ### The reader stays on Starting
 
-**Saved list** means the extension has a previous list of chapter links. To read a chapter online, Paperback still needs fresh page links from Comix and the actual images. Version 2.2.2 checks the saved list for an exact upload if Paperback reopens a chapter without its path. Two simultaneous opens of the same upload share a single request. The extension reports empty results and stops waiting for page links after 20 seconds. This timer does not cover image downloads.
+**Saved list** means your device has links to the chapters. Paperback still needs the image links for the selected upload. The extension uses the saved link when possible and shares simultaneous requests for the same upload. It waits up to 20 seconds for page links. Image downloads can take longer.
 
-Close the reader and reopen the chapter. If it stalls, check **Settings → Extensions → ComixTo Plus → Reader → Last page request**. This local status holds only the latest stage or a count and elapsed time. Preloading can replace it.
+In 2.2.3 the reader first checks the page list returned by Comix. If that list is missing, the extension uses the site's numbered page controls in the same web view. It checks the page count and order so a handful of visible images won’t be mistaken for the whole chapter.
 
-- **Looking up chapter** means Paperback needs the link for that specific release. If it times out, refresh chapters once.
-- **Waiting for page links** means the reader has the chapter link and is waiting for Comix. If it times out or returns no links, check the chapter using **Open Comix**. Complete a check there if prompted.
-- A **page link count** means the extension received links. If images stay blank, try **Series Preferences → [series name] → Show All Versions**, refresh chapters and choose another upload.
+Close the reader and reopen the chapter from its chapter list. If it stalls, go to **Settings → Extensions → ComixTo Plus**. Under **Source Settings**, tap **Settings**, then check **Reader → Last page request**.
+
+- **Looking up chapter** means Paperback needs the link for that upload. If it times out, refresh chapters once.
+- **Waiting for page links** means the reader has the chapter link and is waiting for Comix.
+- **Empty web view** means Paperback returned no usable result. **Reader did not appear** means the page opened without the expected reader. **No numbered pages** means the reader appeared without its page list.
+- **Incomplete** shows how many page links the reader found out of the number expected. Use **Open failed chapter in Comix** if available to check that upload. Complete any verification the site requests.
+- A **page link count** means the extension received the list of images. If images stay blank, try **Series Preferences → [series name] → Show All Versions**, refresh chapters and choose another upload.
+
+Only the latest status is kept locally. After a failure the extension can retain the series and upload IDs with that status, so it can find the exact link in your saved chapter list. The next request, including a preload, replaces the status. **Clear saved chapter lists** also clears it. No page links or images are saved in this diagnostic.
 
 ### Website verification
 
