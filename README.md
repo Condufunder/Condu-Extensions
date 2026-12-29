@@ -2,7 +2,7 @@
 
 [Add to Paperback 0.9](https://condufunder.github.io/Condu-Extensions/) · [Manifest](versioning.json) · [License](LICENSE)
 
-One repository contains **ComixTo Plus** and **Ranobes Reader**. Both are native Paperback 0.9 sources. Open the installer in Safari, add the repository, then tap **Get** for each source you want. For manual setup use **Settings → Extensions → + → Source Repository** with this base URL.
+This repository includes three Paperback 0.9 extensions, **Condu manhwa**, **ComixTo Plus** and **Ranobes Reader**. Open the installer in Safari, add the repository, then tap **Get** for each source you want. For manual setup use **Settings → Extensions → + → Source Repository** with this base URL.
 
 ```
 https://condufunder.github.io/Condu-Extensions
@@ -10,7 +10,19 @@ https://condufunder.github.io/Condu-Extensions
 
 ## Migrating
 
-Look for **Condu’s Extensions** with **Ranobes Reader 2.0.1** and **ComixTo Plus 2.2.3**. Paperback can keep showing the old repository headings until you remove those repository entries. The 0.8 repositories remain available separately. Keep your library, backups and downloads while confirming the new sources work. Refresh a title’s chapters and use Add Source to rematch it if needed. Existing source IDs are retained. The app may store preferences, downloads and reading progress separately by version or repository. Reading position inside a chapter can change with the reading format.
+Look for **Condu’s Extensions** with **Condu manhwa 1.0.0**, **Ranobes Reader 2.0.1** and **ComixTo Plus 2.2.3**. Paperback can keep showing the old repository headings until you remove those repository entries. The 0.8 repositories remain available separately. Keep your library, backups and downloads while confirming the new sources work. Refresh a title’s chapters and use Add Source to rematch it if needed. Existing source IDs are retained. The app may store preferences, downloads and reading progress separately by version or repository. Reading position inside a chapter can change with the reading format.
+
+## Condu manhwa
+
+**Reverend Insanity** is an unofficial vertical comic adaptation of Gu Zhen Ren’s novel. This edition has 200 English chapters and 2,174 original JPEG pages. The chapter numbers come from the numbered folders. Revision numbers printed in some opening panels belong to the artwork.
+
+1. In **Condu’s Extensions**, tap **Get** beside **Condu manhwa**.
+2. Open **Home → Condu manhwa**. Under **Start here**, choose chapter 1, *No Regrets*. You can also search for *Reverend Insanity* within this source.
+3. Use vertical scrolling for continuous panels. If you already have an entry from ComixTo Plus, the two sources keep separate lists. Check your reading position before switching editions.
+
+The chapter list is bundled with the extension. Paperback fetches individual images and the cover directly from GitHub Pages. The source adds no login, verification, tracking or analytics. GitHub receives the page paths and ordinary connection information. Download chapters inside Paperback to read offline.
+
+The optional [image archive](https://github.com/Condufunder/Condu-Extensions/releases/tag/condu-manhwa-v1.0.0) contains the numbered JPEG folders. The manual import workflow verifies this release and refuses to overwrite an existing page directory. A normal build uses the checked-in files and needs no import. The software license covers code. The comic and artwork retain their respective rights.
 
 ## ComixTo Plus
 

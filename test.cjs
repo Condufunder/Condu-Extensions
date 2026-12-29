@@ -6,7 +6,7 @@ const { PNG } = require('pngjs')
 const vm = require('node:vm')
 const manifest = require('./versioning.json')
 const url = 'https://condufunder.github.io/Condu-Extensions'
-const novel = 'RanobesReader', comic = 'ComixToPlus'
+const novel = 'RanobesReader', comic = 'ComixToPlus', manhwa='ConduManhwa'
 const ab = s=>new TextEncoder().encode(s).buffer
 const origin = 'https://ranobes.net'
 const title = '/novels/101-cultivation-online.html', head='/cultivation-online-101/'
@@ -53,23 +53,86 @@ function run(id, routes={}, state=new Map(), overrides={}) {
   const change=(form,key,value)=>registry.get(find(form,key).onValueChange)(value)
   return {source,calls,registry,interceptors,state,find,select,change}
 }
-test('one named repo, two non-legacy extensions and matching install URL',async()=>{
+test('one named repo, three native extensions and matching install URL',async()=>{
   assert.equal(manifest.repository.name,'Condu’s Extensions')
   const link=read('index.html','utf8').match(/href="(paperback:\/\/addRepo[^"]+)/)[1].replaceAll('&amp;','&')
   const parsed=new URL(link)
   assert.equal(parsed.searchParams.get('displayName'),manifest.repository.name)
   assert.equal(parsed.searchParams.get('url'),url)
-  assert.deepEqual(manifest.sources.map(x=>x.id),[comic,novel])
+  assert.deepEqual(manifest.sources.map(x=>x.id),[comic,novel,manhwa])
   for (const info of manifest.sources){
     assert.deepEqual(info,require('./'+info.id+'/info.json'))
-    assert.ok(info.capabilities.includes(32))
+    if (info.id===manhwa) assert.deepEqual(info.capabilities,[1,4,64])
+    else assert.ok(info.capabilities.includes(32))
     assert.equal(PNG.sync.read(read(info.id+'/static/'+info.icon)).width,256)
     const {source,interceptors}=run(info.id)
     await source.initialise()
-    assert.equal(interceptors.length,3)
-    assert.ok((await source.getSettingsForm()).getSections().length)
+    assert.equal(interceptors.length,info.id===manhwa ? 0 : 3)
+    if (info.capabilities.includes(32)) assert.ok((await source.getSettingsForm()).getSections().length)
     assert.doesNotMatch(read(info.id+'/index.js','utf8'),/x-tel-key|telemetry[_.-]|App\.createByteArray|App\.createRawData/i)
   }
+})
+test('Condu manhwa has a Chapter 1 shortcut and a searchable, distinct comic edition',async()=>{
+  const {source,calls}=run(manhwa)
+  assert.equal(manifest.sources.find(s=>s.id===manhwa).name,'Condu manhwa')
+  assert.match(read('index.html','utf8'),/Condu manhwa <small>v1\.0\.0/)
+  const [books,first]=await source.getDiscoverSections()
+  assert.equal(books.type,2)
+  assert.equal(first.type,3)
+  const [book]=(await source.getDiscoverSectionItems(books)).items
+  assert.equal(book.title,'Reverend Insanity')
+  assert.equal(book.type,'prominentCarouselItem')
+  assert.equal((await source.getDiscoverSectionItems(books,{page:2})).items.length,0)
+  assert.equal((await source.getDiscoverSectionItems({id:'unknown'})).items.length,0)
+  const manga=await source.getMangaDetails(book.mangaId)
+  assert.equal(manga.mangaInfo.contentType,'comic')
+  assert.equal(manga.mangaInfo.contentRating,'MATURE')
+  assert.equal(manga.mangaInfo.isWebtoon,true)
+  assert.equal(manga.mangaInfo.thumbnailUrl,book.imageUrl)
+  const [start]=(await source.getDiscoverSectionItems(first)).items
+  assert.equal(start.type,'chapterUpdatesCarouselItem')
+  assert.equal(start.mangaId,book.mangaId)
+  assert.equal(start.chapterId,(await source.getChapters(manga))[0].chapterId)
+  assert.equal((await source.getChapterDetails({sourceManga:manga,chapterId:start.chapterId})).pages.length,14)
+  for (const title of ['','reverend  insanity','MASTER OF GU','Fang Yuan','Gu Zhen Ren','蛊真人']) {
+    const hits=await source.getSearchResults({title})
+    assert.deepEqual(Array.from(hits.items,item=>item.mangaId),[book.mangaId])
+  }
+  assert.equal((await source.getSearchResults({title:'Other series'})).items.length,0)
+  await assert.rejects(source.getMangaDetails('unknown'))
+  await assert.rejects(source.getChapterDetails({sourceManga:manga,chapterId:'../../hidden'}))
+  assert.equal(calls.length,0)
+})
+test('Condu manhwa returns all 200 chapters and 2174 distinct original JPEGs without a lookup',async()=>{
+  const {source,calls}=run(manhwa)
+  const item=(await source.getSearchResults({title:'Reverend Insanity'})).items[0]
+  const manga=await source.getMangaDetails(item.mangaId)
+  const chapters=await source.getChapters(manga)
+  assert.deepEqual(Array.from(chapters,c=>c.chapNum),Array.from({length:200},(_,i)=>i+1))
+  assert.equal(new Set(chapters.map(c=>c.chapterId)).size,200)
+  assert.equal(chapters[0].title,'No Regrets')
+  assert.equal(chapters[40].title,'The Fifth Stone')
+  assert.equal(chapters[199].title,'The Yellow Dragon River')
+  const seen=new Set()
+  for(const chapter of chapters) {
+    const {chapNum:n,chapterId}=chapter
+    assert.equal(chapter.sortingIndex,n)
+    const details=await source.getChapterDetails({chapterId,sourceManga:{mangaId:manga.mangaId}})
+    assert.equal(details.id,chapterId)
+    assert.equal(details.mangaId,manga.mangaId)
+    assert.equal(details.type,'images')
+    assert.ok(details.pages.length>0)
+    for (const [j,page] of details.pages.entries()){
+      const file=manhwa+'/ri/'+String(n).padStart(3,'0')+'/'+String(j+1).padStart(2,'0')+'.jpg'
+      assert.equal(page,url+'/'+file)
+      const bytes=read(file)
+      assert.equal(bytes.readUInt16BE(0),0xffd8)
+      assert.equal(bytes.readUInt16BE(bytes.length-2),0xffd9)
+      seen.add(require('node:crypto').createHash('sha256').update(bytes).digest('hex'))
+    }
+  }
+  assert.equal(seen.size,2174)
+  assert.equal(calls.length,0)
 })
 const ch=(id,number,team,volume,language='en')=>({id,number,group:team?{name:team}:null,
   volume,language,createdAtFormatted:'1d',name:'Part '+number})

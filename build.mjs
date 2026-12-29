@@ -10,7 +10,7 @@ const write = (file,data) => writeFileSync(file,data)
 const json = obj => JSON.stringify(obj,null,2)+'\n'
 const repo = 'https://condufunder.github.io/Condu-Extensions'
 const name = 'Condu’s Extensions'
-const comicVersion = '2.2.3', readerVersion = '2.0.1'
+const comicVersion = '2.2.3', readerVersion = '2.0.1', manhwaVersion = '1.0.0'
 const author = {name:'Condufunder',github:'https://github.com/Condufunder'}
 const sources = [
   {name:'ComixTo Plus',description:'Find recommendations, hide seen titles, choose chapter groups and translate descriptions.',
@@ -18,10 +18,13 @@ const sources = [
    badges:[{label:'Groups',backgroundColor:'#136996',textColor:'#FFFFFF'}],developers:[author],id:'ComixToPlus'},
   {name:'Ranobes Reader',description:'Light novels in native text or image pages with shared themes and custom colors.',
    version:readerVersion,icon:'icon.png',language:'en',contentRating:'ADULT',capabilities:[1,16,4,64,32],
-   badges:[{label:'Novel',backgroundColor:'#34745B',textColor:'#FFFFFF'}],developers:[author],id:'RanobesReader'}
+   badges:[{label:'Novel',backgroundColor:'#34745B',textColor:'#FFFFFF'}],developers:[author],id:'RanobesReader'},
+  {name:'Condu manhwa',description:'Read the unofficial vertical comic adaptation of Reverend Insanity, chapters 1–200.',
+   version:manhwaVersion,icon:'icon.png',language:'en',contentRating:'MATURE',capabilities:[1,4,64],
+   badges:[{label:'Vertical',backgroundColor:'#604F92',textColor:'#FFFFFF'}],developers:[author],id:'ConduManhwa'}
 ]
 const manifest = {
-  buildTime:'2026-12-29T08:35:56.000Z',
+  buildTime:'2026-12-29T08:54:25.000Z',
   builtWith:{toolchain:'1.0.0-alpha.95',types:'1.0.0-alpha.95'},
   repository:{name,description:'Comics and light novels for Paperback 0.9.'},sources
 }
@@ -87,7 +90,15 @@ const r = [
   renderer,read('RanobesReader/catalog.js'),read('RanobesReader/reader.js'),
   '})(source.Ranobes,source.readerTools);'
 ].join('\n')
-for (const [idx,src] of [c,r].entries()) {
+// Bundle the tiny catalog with the extension. Paperback can open any chapter
+// without a chapter-list request or a download of the full archive.
+const chapters=JSON.parse(read('ConduManhwa/chapters.json'))
+if(chapters.length!==200 || chapters.some(([n,title,count],i)=>
+  n!==i+1 || !title.trim() || !Number.isInteger(count) || count<1))
+  throw Error('Invalid chapter catalog for Condu manhwa')
+const m=once(once(read('ConduManhwa/reader.js').trimEnd(),'/*REPO*/',JSON.stringify(repo)),
+  '/*CHAPTERS*/',JSON.stringify(chapters))
+for (const [idx,src] of [c,r,m].entries()) {
   const info=sources[idx], filename=info.id+'/index.js'
   new Script(src,{filename})
   write(filename,src+'\n')
@@ -96,4 +107,4 @@ for (const [idx,src] of [c,r].entries()) {
 }
 write('versioning.json',json(manifest))
 const link='paperback://addRepo?displayName='+encodeURIComponent(name)+'&amp;url='+repo
-write('index.html',read('install.html').replaceAll('@@LINK@@',link).replaceAll('@@SITE@@',repo).replaceAll('@@NAME@@',name).replaceAll('@@COMIC@@',comicVersion).replaceAll('@@READER@@',readerVersion))
+write('index.html',read('install.html').replaceAll('@@LINK@@',link).replaceAll('@@SITE@@',repo).replaceAll('@@NAME@@',name).replaceAll('@@COMIC@@',comicVersion).replaceAll('@@READER@@',readerVersion).replaceAll('@@MANHWA@@',manhwaVersion))
