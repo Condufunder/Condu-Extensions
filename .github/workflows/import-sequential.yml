@@ -1,0 +1,45 @@
+name: Import Condu manhwa Sequential Edition
+on: workflow_dispatch
+permissions: {}
+jobs:
+  import-pages:
+    if: github.repository == 'Condufunder/Condu-Extensions' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Verify and unpack the chapter images from release 1.1.0
+        shell: bash
+        run: |
+          set -euo pipefail
+          test ! -e ConduManhwa/sequential
+          curl --fail --silent --show-error --location --retry 2 --proto '=https' \
+            https://github.com/Condufunder/Condu-Extensions/releases/download/condu-manhwa-v1.1.0/Condu-manhwa-RI-Sequential-001-200.zip -o "$RUNNER_TEMP/pages.zip"
+          cd "$RUNNER_TEMP"
+          echo "4391ac1826ae083abd4520a42f948bbd011205711e9aed070519c0f4d33a011b  pages.zip" | sha256sum -c -
+          python3 - <<'PY'
+          import os, pathlib, zipfile
+          out = pathlib.Path(os.environ['GITHUB_WORKSPACE'], 'ConduManhwa', 'sequential')
+          expected = [f'{n:03d}/{p:02d}.webp' for n in range(1, 201) for p in range(1, 13)]
+          with zipfile.ZipFile('pages.zip') as pages:
+              if pages.namelist() != expected:
+                  raise ValueError('The image archive is incomplete or out of order.')
+              out.mkdir(parents=True, exist_ok=False)
+              for name in expected:
+                  data = pages.read(name)
+                  if data[:4] != b'RIFF' or data[8:12] != b'WEBP' or len(data) != int.from_bytes(data[4:8], 'little') + 8:
+                      raise ValueError('Invalid WebP page ' + name)
+                  p = out / name
+                  p.parent.mkdir(exist_ok=True)
+                  with p.open('xb') as image:
+                      image.write(data)
+          PY
+      - name: Commit only the verified pages
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- ConduManhwa/sequential
+          git commit -m "Add the Sequential Edition pages for Reverend Insanity to Condu manhwa"
+          git push origin HEAD:main
