@@ -1243,3 +1243,113 @@ test('the first-page error distinguishes no links from a missing WebView result 
     assert.equal(a.calls.length,3)
   }
 })
+
+const firstUpload={chapterId:'661',sourceManga:{mangaId:'abc12'},version:'T',langCode:'en',
+  additionalInfo:{comixPath:titlePath+'/661-chapter-1'}}
+const pageExample={items:[{url:'https://example.invalid/1.jpg'},{url:'https://example.invalid/2.jpg'}]}
+async function readerStatus(app) {
+  return app.find(await app.source.getSettingsForm(),'reader_status')?.value
+}
+test('reader startup opens an exact saved link even if Paperback drops additionalInfo',async()=>{
+  const a=await chapterSite([listHtml([release(661,1,'T')])])
+  const [row]=await a.source.getChapters(a.manga)
+  const b=await chapterSite([''],{state:a.state,status:503})
+  const urls=[]
+  b.source.capturePages=async url=>{urls.push(url);return pageExample}
+  const details=await b.source.getChapterDetails({...row,additionalInfo:undefined,version:undefined})
+  assert.equal(details.id,'661')
+  assert.deepEqual(urls,[comixHome+titlePath+'/661-chapter-1'])
+  assert.deepEqual(b.calls,[])
+  assert.equal(JSON.parse(a.state.get('comixtoplus.v1.last'))[0].group,'T')
+  assert.match(await readerStatus(b),/^2 page links/)
+  assert.ok(![...a.state.values()].join('').includes('example.invalid'))
+  const c=await chapterSite([''],{state:a.state,status:503})
+  c.source.capturePages=async()=>assert.fail('Never open an unrelated link')
+  await assert.rejects(c.source.getChapterDetails({...row,additionalInfo:undefined,chapterId:'662'}),/no longer listed/)
+  await assert.rejects(c.source.getChapterDetails({...row,additionalInfo:undefined,sourceManga:{mangaId:'other'}}),/503/)
+})
+test('reader startup reports empty page lists and keeps retry available',async()=>{
+  const a=run(comic)
+  for(const empty of [undefined,{items:[]},{items:[{url:'  '}]}]) {
+    a.source.capturePages=async()=>empty
+    await assert.rejects(a.source.getChapterDetails(firstUpload),/no (image pages|page links)/i)
+    assert.match(await readerStatus(a),/no page links/i)
+    assert.equal(a.state.has('comixtoplus.v1.last'),false)
+  }
+  a.source.capturePages=async()=>pageExample
+  assert.equal((await a.source.getChapterDetails(firstUpload)).pages.length,2)
+})
+test('reader startup shares overlapping requests only for the same upload, with fresh links on reopen',async()=>{
+  const a=run(comic), calls=[]
+  a.source.capturePages=async url=>{calls.push(url);return pageExample}
+  const other={...firstUpload,chapterId:'662',additionalInfo:{comixPath:titlePath+'/662-chapter-1'}}
+  const read=chapter=>a.source.getChapterDetails(chapter)
+  const details=await Promise.all([read(firstUpload),read({...firstUpload}),read(other)])
+  assert.deepEqual(details.map(r=>r.id),['661','661','662'])
+  assert.equal(calls.length,2)
+  await read(firstUpload)
+  assert.equal(calls.length,3)
+})
+test('reader startup releases a stalled request and ignores any late result after retry',async()=>{
+  let finish,late,requests=0
+  const a=run(comic,{},new Map(),{sleep:seconds=>{
+    assert.equal(seconds,20)
+    return new Promise(resolve=>{finish=resolve})
+  }})
+  a.source.capturePages=async()=>{requests++;return new Promise(resolve=>{late=resolve})}
+  const p=a.source.getChapterDetails(firstUpload), q=a.source.getChapterDetails(firstUpload)
+  assert.equal(typeof finish,'function')
+  await Promise.resolve()
+  assert.match(await readerStatus(a),/waiting for .*page links/i)
+  finish()
+  await Promise.all([assert.rejects(p,/timed out/i),assert.rejects(q,/timed out/i)])
+  assert.equal(requests,1)
+  assert.match(await readerStatus(a),/timed out/i)
+  a.source.capturePages=async()=>pageExample
+  assert.equal((await a.source.getChapterDetails({...firstUpload,version:'Other'})).pages.length,2)
+  late({items:pageExample.items.slice(0,1)})
+  await new Promise(resolve=>setImmediate(resolve))
+  assert.match(await readerStatus(a),/^2 page links/)
+  assert.equal(JSON.parse(a.state.get('comixtoplus.v1.last'))[0].group,'Other')
+})
+test('reader startup surfaces HTTP errors without suppressing native verification or list fallback',async()=>{
+  const {source}=run(comic)
+  const req={method:'GET',url:comixHome+firstUpload.additionalInfo.comixPath}
+  const res=(status,headers={},url=req.url)=>source.requestManager.interceptResponse({...req,url},{status,headers},ab(''))
+  for(const status of [403,404,429,503]) await assert.rejects(res(status),new RegExp(String(status)))
+  await assert.rejects(res(403,{'Cf-Mitigated':'challenge'}),e=>e.type==='cloudflareError')
+  await res(503,{},comixHome+titlePath)
+  await res(404,{},'https://example.invalid/1.jpg')
+})
+test('reader startup stops before requesting images when a chapter lookup finishes too late',async()=>{
+  const timers=new Map()
+  let releaseList,reads=0
+  const app=run(comic,{},new Map(),{sleep:seconds=>new Promise(resolve=>timers.set(seconds,resolve))})
+  app.source.captureChapters=async()=>new Promise(resolve=>{releaseList=resolve})
+  app.source.capturePages=async()=>{reads++;return pageExample}
+  const request=app.source.getChapterDetails({...firstUpload,additionalInfo:undefined})
+  assert.match(await readerStatus(app),/looking up chapter/i)
+  timers.get(20)()
+  await assert.rejects(request,/lookup timed out/i)
+  releaseList([ch(661,1,'T')])
+  await new Promise(resolve=>setImmediate(resolve))
+  assert.equal(reads,0)
+  assert.equal(app.state.has('comixtoplus.v1.last'),false)
+  assert.match(await readerStatus(app),/lookup timed out/i)
+})
+test('reader startup makes one document request for a saved release and handles an empty WebView',async()=>{
+  const site=await chapterSite([listHtml([release(661,1,'T')])])
+  const [chapter]=await site.source.getChapters(site.manga)
+  const calls=[],views=[]
+  const a=run(comic,{},site.state,{
+    scheduleRequest:async request=>{
+      calls.push(request.url)
+      return [{status:200},ab('<html><head></head><body></body></html>')]
+    },
+    executeInWebView:async view=>{views.push(view.source.baseUrl);return {result:null}}
+  })
+  await assert.rejects(a.source.getChapterDetails({...chapter,additionalInfo:undefined}),/no page links/i)
+  assert.deepEqual(calls,[comixHome+titlePath+'/661-chapter-1'])
+  assert.deepEqual(views,calls)
+  assert.equal(await readerStatus(a),'No page links')
+})

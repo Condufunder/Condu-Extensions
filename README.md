@@ -10,7 +10,7 @@ https://condufunder.github.io/Condu-Extensions
 
 ## Migrating
 
-Look for **Condu’s Extensions** with **Ranobes Reader 2.0.1** and **ComixTo Plus 2.2.1**. Paperback can keep showing the old repository headings until you remove those repository entries. The 0.8 repositories remain available separately. Keep your library, backups and downloads while confirming the new sources work. Refresh a title’s chapters and use Add Source to rematch it if needed. Existing source IDs are retained. The app may store preferences, downloads and reading progress separately by version or repository. Reading position inside a chapter can change with the reading format.
+Look for **Condu’s Extensions** with **Ranobes Reader 2.0.1** and **ComixTo Plus 2.2.2**. Paperback can keep showing the old repository headings until you remove those repository entries. The 0.8 repositories remain available separately. Keep your library, backups and downloads while confirming the new sources work. Refresh a title’s chapters and use Add Source to rematch it if needed. Existing source IDs are retained. The app may store preferences, downloads and reading progress separately by version or repository. Reading position inside a chapter can change with the reading format.
 
 ## ComixTo Plus
 
@@ -64,6 +64,16 @@ On a long title, check the first and last visible chapter labels. **Partial list
 The extension keeps up to six recent lists and 20,000 release records in local storage. It reuses a saved position for up to six hours. **Clear saved chapter lists** in ComixTo Plus settings restarts indexing on the next refresh. It keeps library entries, downloads, group preferences and ratings.
 
 If Comix asks for verification, use **Open Comix** below. If the error says **429**, wait a few minutes before refreshing. If the site itself lists no chapters, check whether you chose the intended edition.
+
+### The reader stays on Starting
+
+**Saved list** means the extension has a previous list of chapter links. To read a chapter online, Paperback still needs fresh page links from Comix and the actual images. Version 2.2.2 checks the saved list for an exact upload if Paperback reopens a chapter without its path. Two simultaneous opens of the same upload share a single request. The extension reports empty results and stops waiting for page links after 20 seconds. This timer does not cover image downloads.
+
+Close the reader and reopen the chapter. If it stalls, check **Settings → Extensions → ComixTo Plus → Reader → Last page request**. This local status holds only the latest stage or a count and elapsed time. Preloading can replace it.
+
+- **Looking up chapter** means Paperback needs the link for that specific release. If it times out, refresh chapters once.
+- **Waiting for page links** means the reader has the chapter link and is waiting for Comix. If it times out or returns no links, check the chapter using **Open Comix**. Complete a check there if prompted.
+- A **page link count** means the extension received links. If images stay blank, try **Series Preferences → [series name] → Show All Versions**, refresh chapters and choose another upload.
 
 ### Website verification
 
