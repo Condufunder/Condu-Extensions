@@ -1,0 +1,41 @@
+name: Import Condu manhwa pages
+on: workflow_dispatch
+permissions: {}
+jobs:
+  import-pages:
+    if: github.repository == 'Condufunder/Condu-Extensions' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Verify and unpack the chapter images from release 1.0.0
+        shell: bash
+        run: |
+          set -euo pipefail
+          test ! -e ConduManhwa/ri
+          curl --fail --silent --show-error --location --retry 2 --proto '=https' \
+            https://github.com/Condufunder/Condu-Extensions/releases/download/condu-manhwa-v1.0.0/Condu-manhwa-RI-001-200.zip -o "$RUNNER_TEMP/pages.zip"
+          cd "$RUNNER_TEMP"
+          echo "c381df62aec6f7a8ca1e73e6e83c42a6516e8c02a18077d0cc1a82a7cbe4457c  pages.zip" | sha256sum -c -
+          python3 - <<'PY'
+          import os, pathlib, re, zipfile
+          out = pathlib.Path(os.environ['GITHUB_WORKSPACE'], 'ConduManhwa', 'ri')
+          out.mkdir(parents=True, exist_ok=False)
+          with zipfile.ZipFile('pages.zip') as pages:
+              assert len(pages.infolist()) == 2174
+              for f in pages.infolist():
+                  assert re.fullmatch(r'[0-9]{3}/[0-9]{2}\.jpg', f.filename)
+                  p = out / f.filename
+                  p.parent.mkdir(exist_ok=True)
+                  with p.open('xb') as image:
+                      image.write(pages.read(f))
+          PY
+      - name: Commit only the verified pages
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- ConduManhwa/ri
+          git commit -m "Add 200 chapters of Reverend Insanity to Condu manhwa"
+          git push origin HEAD:main
