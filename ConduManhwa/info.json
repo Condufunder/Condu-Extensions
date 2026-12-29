@@ -1,0 +1,27 @@
+{
+  "name": "Condu manhwa",
+  "description": "Read the unofficial vertical comic adaptation of Reverend Insanity, chapters 1–200.",
+  "version": "1.0.0",
+  "icon": "icon.png",
+  "language": "en",
+  "contentRating": "MATURE",
+  "capabilities": [
+    1,
+    4,
+    64
+  ],
+  "badges": [
+    {
+      "label": "Vertical",
+      "backgroundColor": "#604F92",
+      "textColor": "#FFFFFF"
+    }
+  ],
+  "developers": [
+    {
+      "name": "Condufunder",
+      "github": "https://github.com/Condufunder"
+    }
+  ],
+  "id": "ConduManhwa"
+}
