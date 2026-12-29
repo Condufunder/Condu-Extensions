@@ -10,7 +10,7 @@ const write = (file,data) => writeFileSync(file,data)
 const json = obj => JSON.stringify(obj,null,2)+'\n'
 const repo = 'https://condufunder.github.io/Condu-Extensions'
 const name = 'Condu’s Extensions'
-const comicVersion = '2.2.3', readerVersion = '2.0.1', manhwaVersion = '1.0.0'
+const comicVersion = '2.2.4', readerVersion = '2.0.1', manhwaVersion = '1.0.0'
 const author = {name:'Condufunder',github:'https://github.com/Condufunder'}
 const sources = [
   {name:'ComixTo Plus',description:'Find recommendations, hide seen titles, choose chapter groups and translate descriptions.',
@@ -24,7 +24,7 @@ const sources = [
    badges:[{label:'Vertical',backgroundColor:'#604F92',textColor:'#FFFFFF'}],developers:[author],id:'ConduManhwa'}
 ]
 const manifest = {
-  buildTime:'2026-12-29T08:54:25.000Z',
+  buildTime:'2026-12-29T09:09:40.000Z',
   builtWith:{toolchain:'1.0.0-alpha.95',types:'1.0.0-alpha.95'},
   repository:{name,description:'Comics and light novels for Paperback 0.9.'},sources
 }
