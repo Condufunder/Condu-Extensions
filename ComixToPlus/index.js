@@ -1,4 +1,4 @@
-// Condufunder | Paperback 0.9 | 2.2.1 | adapted 2026-12-28 | GPL-3.0-only
+// Condufunder | Paperback 0.9 | 2.2.2 | adapted 2026-12-28 | GPL-3.0-only
 // Comix by Nicartjay and keiyoushi, with Plus chapter selection and settings.
 /*
 Copyright 2024 Paperback Community
@@ -1079,6 +1079,15 @@ base.requestManager.interceptResponse = async (req,res,data) => {
   if (field && headers[field]==='challenge' && field!=='cf-mitigated') {
     res = {...res,headers:{...headers,'cf-mitigated':headers[field]}}
   }
+  // A failed reader document cannot supply page links. Keep native checks
+  // first, and leave list recovery, images and other requests unchanged.
+  if (res.status>=400 && headers[field]!=='challenge' &&
+      /^https:\/\/comix\.li\/title\/[^/?#]+\/\d+-chapter-/.test(req.url)) {
+    checkChapterAccess(res.status)
+    if (res.status===404 || res.status===410)
+      throw Error('Comix could not find this upload (HTTP '+res.status+'). Refresh Chapters or try another version.')
+    throw Error('Comix could not open this chapter (HTTP '+res.status+'). Try again later.')
+  }
   return handleResponse(req,res,data)
 }
 function verificationSettings(page,userAgent) {
@@ -1173,6 +1182,9 @@ function settings(page,userAgent) {
       page.link('for_you','For You',pickSettings)
     ],'Choose favorite genres, rate suggestions or restore hidden titles.'),
     verificationSettings(page,userAgent),
+    section('reader','Reader',[
+      item('labelRow','reader_status','Last page request',{isSelectable:false,value:stored('readerStatus','None')})
+    ],'Page links means Comix returned the list of images. Paperback still has to download them. Preloading another chapter can update this status.'),
     section('chapterIndex','Chapter lists',[
       page.button('clear_lists','Clear saved chapter lists',clearIndexes)
     ],'Partial list means more releases are available. Refresh Chapters to continue. Clearing saved lists restarts the next refresh and keeps your library and group choices.'),
@@ -1354,22 +1366,82 @@ base.getChapters = async manga => {
       publishDate:raw.publishDate, sortingIndex:row.chapNum }
   })
 }
-base.getChapterDetails = async chapter => {
-  const id = plainId(chapter.sourceManga.mangaId), cid = String(chapter.chapterId)
-  // A saved chapter in Paperback can open without rebuilding a long index.
-  // Treat its stored path as untrusted and check the title and release again.
+// Paperback may restore only a chapter ID. Look for an exact, validated
+// release in the on-device index before asking for the entire list again.
+function knownRelease(chapter,id,cid) {
+  const current=chapterMaps.get(id)?.get(cid)
+  if (current) return current
+  const hid=id.split('-')[0]
   const path=chapter.additionalInfo?.comixPath
-  const direct=typeof path==='string' && releasePath('/'+path,id.split('-')[0],cid) ?
-    {raw:{chapterId:path},row:{langCode:language(chapter.langCode),group:chapter.version}} : null
-  const result = chapterMaps.get(id)?.get(cid) || direct || (await loadReleases(chapter.sourceManga)).get(cid)
-  if (!result) throw Error('That upload is no longer listed. Refresh Chapters to find another version.')
-  const details = await stock.details({ ...chapter, chapterId:result.raw.chapterId })
-  if (details.pages?.length && option('follow')) {
-    const lang = result.row.langCode
-    const other = stored('last',[]).filter(r => r.id !== id || r.lang !== lang)
-    try { save('last',[{id,lang,group:groupName(result.row.group)}, ...other].slice(0,128)) } catch {}
+  if (typeof path==='string' && releasePath('/'+path,hid,cid))
+    return {raw:{chapterId:path},row:{langCode:language(chapter.langCode),group:chapter.version}}
+  const saved=chapterIndex(hid)?.rows.find(r=>r.id===cid)
+  if (saved) return {raw:{chapterId:saved.url.slice(1)},row:{
+    langCode:language(saved.language),group:saved.group.name || (saved.isOfficial?'Official':'')
+  }}
+}
+
+// Only share pending work. Each new open gets fresh links from the source.
+const opening=new Map()
+let latestReaderRequest
+async function openChapter(chapter,id,cid) {
+  const started=Date.now(), token={}
+  latestReaderRequest=token
+  let done=false, lookup=true, failure='Request failed'
+  function status(value) {
+    // Keep only one local summary. Never save reader URLs, errors or titles.
+    if (token===latestReaderRequest) {
+      try { save('readerStatus',value) } catch {}
+    }
   }
-  return { ...details, id:cid, mangaId:chapter.sourceManga.mangaId }
+  async function read() {
+    let result=knownRelease(chapter,id,cid)
+    if (!result) {
+      status('Looking up chapter')
+      result=(await loadReleases(chapter.sourceManga)).get(cid)
+      if (done) return
+      if (!result) throw Error('That upload is no longer listed. Refresh Chapters to find another version.')
+    }
+    lookup=false
+    status('Waiting for page links')
+    const details=await stock.details({...chapter,chapterId:result.raw.chapterId})
+    return {details,row:result.row}
+  }
+  async function timeout() {
+    await Application.sleep(20)
+    if (done) return
+    failure=lookup?'Chapter lookup timed out':'Page links timed out'
+    throw Error(lookup?'Chapter lookup timed out. Refresh Chapters and reopen it.':
+      'Comix timed out sending page links. Use Open Comix in settings to check the site, then retry.')
+  }
+  try {
+    const request=read()
+    const {details,row}=typeof Application.sleep==='function' ? await Promise.race([request,timeout()]) : await request
+    if (!Array.isArray(details?.pages) || !details.pages.length) {
+      failure='No page links'
+      throw Error('Comix returned no page links. Check the chapter in Open Comix or try another version.')
+    }
+    const count=details.pages.length
+    status(count+(count===1?' page link':' page links')+' · '+((Date.now()-started)/1000).toFixed(1)+'s')
+    if (option('follow')) {
+      const lang=row.langCode
+      const other=stored('last',[]).filter(r=>r.id!==id || r.lang!==lang)
+      try { save('last',[{id,lang,group:groupName(row.group)}, ...other].slice(0,128)) } catch {}
+    }
+    return {...details,id:cid,mangaId:chapter.sourceManga.mangaId}
+  } catch (error) {
+    status(error?.type==='cloudflareError'?'Verification needed':failure)
+    throw error
+  } finally { done=true }
+}
+base.getChapterDetails = async chapter => {
+  const id=plainId(chapter.sourceManga.mangaId), cid=String(chapter.chapterId)
+  const key=JSON.stringify([id,cid])
+  if (!opening.has(key)) {
+    const pending=openChapter(chapter,id,cid).finally(()=>opening.delete(key))
+    opening.set(key,pending)
+  }
+  return opening.get(key)
 }
 return { ComixToPlus:base }
 
