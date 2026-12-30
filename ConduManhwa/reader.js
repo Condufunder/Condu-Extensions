@@ -10,10 +10,10 @@ var source = (function (root, chapters, panelRoot) {
     primaryTitle:'Reverend Insanity', secondaryTitles:['Gu Zhen Ren','蛊真人','Master of Gu','Gu Daoist Master'],
     author:'Gu Zhen Ren', contentType:'comic', contentRating:'MATURE', isWebtoon:true,
     thumbnailUrl:cover, bannerUrl:cover, shareUrl:root+'/',
-    synopsis:'After five centuries of scheming, Fang Yuan returns to his youth with his memories intact. In a world where power comes from Gu, he gets a second chance to pursue immortality.\n\nPanel Edition · Chapters 1–200. This unofficial vertical adaptation includes revised scenes in chapters 9, 12, 66, 147 and 199.',
-    additionalInfo:{Edition:'Panel Edition',Chapters:'1–200',Language:'English'}
+    synopsis:'After five centuries of scheming, Fang Yuan returns to his youth with his memories intact. In a world where power comes from Gu, he gets a second chance to pursue immortality.\n\nPanel Edition 2 · Chapters 1–200. This unofficial vertical adaptation includes a new opening and revised scenes in chapters 5, 6, 14, 141, 165, 182, 195, 196 and 198.',
+    additionalInfo:{Edition:'Panel Edition 2',Chapters:'1–200',Language:'English'}
   }
-  const listing = {mangaId:id,title:info.primaryTitle,subtitle:'Panel Edition · Chapters 1–200',
+  const listing = {mangaId:id,title:info.primaryTitle,subtitle:'Panel Edition 2 · Chapters 1–200',
     imageUrl:cover,contentRating:info.contentRating}
   const normalize = text => String(text || '').toLowerCase().replace(/\s+/g,' ').trim()
   const terms = [info.primaryTitle,...info.secondaryTitles,'Fang Yuan',info.additionalInfo.Edition].map(normalize)
