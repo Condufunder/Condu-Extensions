@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // The archive filenames define the chapter order. The in-page artwork
 // sometimes includes revision suffixes, which are not additional chapters.
-var source = (function (root, chapters) {
+var source = (function (root, chapters, panelRoot) {
   'use strict'
   const id = 'reverend-insanity'
   const media = root + '/ConduManhwa/'
@@ -10,10 +10,10 @@ var source = (function (root, chapters) {
     primaryTitle:'Reverend Insanity', secondaryTitles:['Gu Zhen Ren','蛊真人','Master of Gu','Gu Daoist Master'],
     author:'Gu Zhen Ren', contentType:'comic', contentRating:'MATURE', isWebtoon:true,
     thumbnailUrl:cover, bannerUrl:cover, shareUrl:root+'/',
-    synopsis:'After five centuries of scheming, Fang Yuan returns to his youth with his memories intact. In a world where power comes from Gu, he gets a second chance to pursue immortality.\n\nSequential Edition · Chapters 1–200. This unofficial vertical comic has 24 panels per chapter.',
-    additionalInfo:{Edition:'Sequential Edition',Chapters:'1–200',Language:'English'}
+    synopsis:'After five centuries of scheming, Fang Yuan returns to his youth with his memories intact. In a world where power comes from Gu, he gets a second chance to pursue immortality.\n\nPanel Edition · Chapters 1–200. This unofficial vertical adaptation includes revised scenes in chapters 9, 12, 66, 147 and 199.',
+    additionalInfo:{Edition:'Panel Edition',Chapters:'1–200',Language:'English'}
   }
-  const listing = {mangaId:id,title:info.primaryTitle,subtitle:'Sequential Edition · Chapters 1–200',
+  const listing = {mangaId:id,title:info.primaryTitle,subtitle:'Panel Edition · Chapters 1–200',
     imageUrl:cover,contentRating:info.contentRating}
   const normalize = text => String(text || '').toLowerCase().replace(/\s+/g,' ').trim()
   const terms = [info.primaryTitle,...info.secondaryTitles,'Fang Yuan',info.additionalInfo.Edition].map(normalize)
@@ -57,10 +57,10 @@ var source = (function (root, chapters) {
       verify(chapter.sourceManga.mangaId)
       const part=chapterMap.get(chapter.chapterId)
       if (!part) throw Error('Unknown chapter. Refresh chapters in Condu manhwa.')
-      const folder=media+'sequential/'+String(part.number).padStart(3,'0')+'/'
+      const folder=panelRoot+String(part.number).padStart(3,'0')+'/'
       return {id:part.chapterId,mangaId:id,type:'images',
         pages:Array.from({length:part.count},(_,i)=>folder+String(i+1).padStart(2,'0')+'.webp')}
     }
   }
   return {ConduManhwa:extension}
-})(/*REPO*/,/*CHAPTERS*/)
+})(/*REPO*/,/*CHAPTERS*/,/*PANELS*/)
