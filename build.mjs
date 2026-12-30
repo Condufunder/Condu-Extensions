@@ -10,8 +10,15 @@ const write = (file,data) => writeFileSync(file,data)
 const json = obj => JSON.stringify(obj,null,2)+'\n'
 const repo = 'https://condufunder.github.io/Condu-Extensions'
 const name = 'Condu’s Extensions'
-const comicVersion = '2.2.5', readerVersion = '2.0.1', manhwaVersion = '1.3.0'
-const panelRoot = 'https://raw.githubusercontent.com/Condufunder/Condu-Extensions/a23af153fb66f9a10ea89676775c4e7df812e13c/ConduManhwa/panels/'
+const comicVersion = '2.2.5', readerVersion = '2.0.1', manhwaVersion = '1.4.0'
+// Each release keeps its original image format and immutable page URLs.
+const panelRoot = revision => 'https://raw.githubusercontent.com/Condufunder/Condu-Extensions/'+revision+'/ConduManhwa/panels/'
+const editions = [
+  {first:1, last:200, name:'Panel Edition 2', ext:'webp', pages:4559,
+    root:panelRoot('a23af153fb66f9a10ea89676775c4e7df812e13c')},
+  {first:201, last:250, name:'Panel Edition 4', ext:'jpg', pages:801,
+    root:panelRoot('9d0cd1a9416bd9a42db88d7cc07acdd61d40509a')}
+]
 const author = {name:'Condufunder',github:'https://github.com/Condufunder'}
 const sources = [
   {name:'ComixTo Plus',description:'Find recommendations, hide seen titles, choose chapter groups and translate descriptions.',
@@ -20,12 +27,12 @@ const sources = [
   {name:'Ranobes Reader',description:'Light novels in native text or image pages with shared themes and custom colors.',
    version:readerVersion,icon:'icon.png',language:'en',contentRating:'ADULT',capabilities:[1,16,4,64,32],
    badges:[{label:'Novel',backgroundColor:'#34745B',textColor:'#FFFFFF'}],developers:[author],id:'RanobesReader'},
-  {name:'Condu manhwa',description:'Read all 200 chapters of Reverend Insanity in Panel Edition 2, an unofficial vertical comic.',
+  {name:'Condu manhwa',description:'Read chapters 1–250 of Reverend Insanity, an unofficial vertical comic. Now includes chapters 201–250 from Panel Edition 4.',
    version:manhwaVersion,icon:'icon.png',language:'en',contentRating:'MATURE',capabilities:[1,4,64],
    badges:[{label:'Vertical',backgroundColor:'#604F92',textColor:'#FFFFFF'}],developers:[author],id:'ConduManhwa'}
 ]
 const manifest = {
-  buildTime:'2026-12-30T06:17:57.000Z',
+  buildTime:'2026-12-30T09:29:43.000Z',
   builtWith:{toolchain:'1.0.0-alpha.95',types:'1.0.0-alpha.95'},
   repository:{name,description:'Comics and light novels for Paperback 0.9.'},sources
 }
@@ -94,11 +101,16 @@ const r = [
 // Bundle the tiny catalog with the extension. Paperback can open any chapter
 // without a chapter-list request or a download of the full archive.
 const chapters=JSON.parse(read('ConduManhwa/chapters.json'))
-if(chapters.length!==200 || chapters.some(([n,title,count],i)=>
-  n!==i+1 || !title.trim() || !Number.isInteger(count) || count<1 || count>99) ||
-  chapters.reduce((total,[,,count])=>total+count,0)!==4559)
+if(chapters.length!==editions.at(-1).last || chapters.some(([n,title,count],i)=>
+  n!==i+1 || !title.trim() || !Number.isInteger(count) || count<1 || count>99))
   throw Error('Invalid chapter catalog for Condu manhwa')
-const panelReader=once(read('ConduManhwa/reader.js').trimEnd(),'/*PANELS*/',JSON.stringify(panelRoot))
+for (const [i,edition] of editions.entries()) {
+  const rows=chapters.slice(edition.first-1,edition.last)
+  if(edition.first!==(i ? editions[i-1].last+1 : 1) ||
+     rows.reduce((total,[,,count])=>total+count,0)!==edition.pages)
+    throw Error('Invalid chapter range or page count for '+edition.name)
+}
+const panelReader=once(read('ConduManhwa/reader.js').trimEnd(),'/*EDITIONS*/',JSON.stringify(editions))
 const m=once(once(panelReader,'/*REPO*/',JSON.stringify(repo)),
   '/*CHAPTERS*/',JSON.stringify(chapters))
 for (const [idx,src] of [c,r,m].entries()) {
@@ -110,7 +122,7 @@ for (const [idx,src] of [c,r,m].entries()) {
 }
 write('versioning.json',json(manifest))
 const link='paperback://addRepo?displayName='+encodeURIComponent(name)+'&amp;url='+repo
-write('index.html',read('install.html').replaceAll('@@LINK@@',link).replaceAll('@@SITE@@',repo).replaceAll('@@NAME@@',name).replaceAll('@@COMIC@@',comicVersion).replaceAll('@@READER@@',readerVersion).replaceAll('@@MANHWA@@',manhwaVersion).replaceAll('@@PANELS@@',panelRoot))
+write('index.html',read('install.html').replaceAll('@@LINK@@',link).replaceAll('@@SITE@@',repo).replaceAll('@@NAME@@',name).replaceAll('@@COMIC@@',comicVersion).replaceAll('@@READER@@',readerVersion).replaceAll('@@MANHWA@@',manhwaVersion).replaceAll('@@PANELS@@',editions[0].root).replaceAll('@@CONTINUATION@@',editions[1].root))
 
 // Package the same catalog separately for Paperback 0.8.
 await import('./build-08.mjs')

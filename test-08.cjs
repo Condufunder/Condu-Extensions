@@ -45,6 +45,7 @@ test('0.8 has its own install URL, source ID, icon and metadata', () => {
   assert.equal(manifest.sources.length, 1)
   assert.equal(manifest.builtWith.types, '0.8.7')
   assert.equal(entry.id, 'ConduManhwaLegacy')
+  assert.equal(entry.version, '1.4.0')
   assert.ok(!JSON.parse(read('versioning.json')).sources.some(s => s.id === entry.id))
   for (const key of ['name','version','icon','contentRating']) {
     assert.equal(info[key], currentInfo[key])
@@ -59,6 +60,8 @@ test('0.8 has its own install URL, source ID, icon and metadata', () => {
   const deepLink = new URL(html.match(/href="(paperback:\/\/addRepo[^"]+)"/)[1].replace('&amp;', '&'))
   assert.equal(deepLink.searchParams.get('url'), url)
   assert.equal(deepLink.searchParams.get('displayName'), 'Condu’s Extensions')
+  assert.ok(html.includes('Chapters 1–250'))
+  assert.ok(html.includes('Ch. 201 · The Price of a Loan'))
   assert.ok(html.includes('<code id="url">' + url + '</code>'))
   assert.ok(read('index.html').toString().includes('href="0.8/"'))
 })
@@ -85,7 +88,7 @@ test('0.8 Discover, search, aliases and details lead to the same title', async (
   assert.equal(book.mangaInfo.image, card.image)
   assert.equal(card.image, (await current.getMangaDetails(id)).mangaInfo.thumbnailUrl)
   assert.match(book.mangaInfo.desc, /Panel Edition 2/)
-  for (const title of ['', card.title, 'MASTER OF GU', 'Fang  Yuan', '蛊真人', 'Panel Edition 2']) {
+  for (const title of ['', card.title, 'MASTER OF GU', 'Fang  Yuan', '蛊真人', 'Panel Edition 2', 'Panel Edition 4']) {
     const page = await source.getSearchResults({title})
     assert.equal(page.factory, 'PagedResults')
     assert.equal(page.results.length, 1)
@@ -97,14 +100,16 @@ test('0.8 Discover, search, aliases and details lead to the same title', async (
   assert.equal((await source.getSearchResults({}, {page:2})).results.length, 0)
 })
 
-test('0.8 includes all 200 chapters from No Regrets and all 4,559 pages in order', async () => {
+test('0.8 includes all 250 chapters from No Regrets and all 5,360 pages in order', async () => {
   const {source} = host()
   const list = await source.getChapters(id)
   const chapters = await current.getChapters(await current.getMangaDetails(id))
   const catalog = JSON.parse(read('ConduManhwa/chapters.json'))
-  assert.equal(list.length, 200)
+  assert.equal(list.length, 250)
   assert.equal(list[0].name, 'No Regrets')
   assert.equal(list[199].name, 'The Yellow Dragon River')
+  assert.equal(list[200].name, 'The Price of a Loan')
+  assert.equal(list[249].name, 'His Word')
   const seen = new Set()
   for (const [i,ch] of list.entries()) {
     const [n,title,count] = catalog[i]
@@ -124,15 +129,17 @@ test('0.8 includes all 200 chapters from No Regrets and all 4,559 pages in order
     assert.equal(details.id, ch.id)
     assert.equal(details.pages.length, count)
     if (n === 1) assert.equal(count, 24)
+    if (n === 200) assert.equal(count, 23)
+    if (n >= 201) assert.equal(count, n === 250 ? 17 : 16)
     assert.deepEqual(Array.from(details.pages), Array.from(original.pages))
     for (const [j,page] of details.pages.entries()) {
       assert.match(page, /^https:\/\/raw\.githubusercontent\.com\/Condufunder\/Condu-Extensions\/[a-f0-9]{40}\/ConduManhwa\/panels\//)
-      assert.ok(page.endsWith('/' + number + '/' + String(j + 1).padStart(2,'0') + '.webp'))
+      assert.ok(page.endsWith('/' + number + '/' + String(j + 1).padStart(2,'0') + (n <= 200 ? '.webp' : '.jpg')))
       assert.ok(!seen.has(page))
       seen.add(page)
     }
   }
-  assert.equal(seen.size, 4559)
+  assert.equal(seen.size, 5360)
 })
 
 test('0.8 rejects foreign IDs and missing chapters', async () => {
@@ -140,5 +147,5 @@ test('0.8 rejects foreign IDs and missing chapters', async () => {
   await assert.rejects(source.getMangaDetails('foreign'), /Condu manhwa/)
   await assert.rejects(source.getChapters('foreign'), /Condu manhwa/)
   await assert.rejects(source.getChapterDetails('foreign','ri-001'), /Condu manhwa/)
-  await assert.rejects(source.getChapterDetails(id,'ri-201'), /Unknown chapter/)
+  await assert.rejects(source.getChapterDetails(id,'ri-251'), /Unknown chapter/)
 })

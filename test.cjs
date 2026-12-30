@@ -76,14 +76,14 @@ test('one named repo, three native extensions and matching install URL',async()=
 test('Condu manhwa has a Chapter 1 shortcut and a searchable, distinct comic edition',async()=>{
   const {source,calls}=run(manhwa)
   assert.equal(manifest.sources.find(s=>s.id===manhwa).name,'Condu manhwa')
-  assert.match(read('index.html','utf8'),/Condu manhwa <small>v1\.3\.0/)
+  assert.match(read('index.html','utf8'),/Condu manhwa <small>v1\.4\.0/)
   const [books,first]=await source.getDiscoverSections()
   assert.equal(books.type,2)
   assert.equal(first.type,3)
   const [book]=(await source.getDiscoverSectionItems(books)).items
   assert.equal(book.title,'Reverend Insanity')
   assert.equal(book.mangaId,'reverend-insanity')
-  assert.equal(book.subtitle,'Panel Edition 2 · Chapters 1–200')
+  assert.equal(book.subtitle,'Chapters 1–250 · English')
   assert.equal(book.type,'prominentCarouselItem')
   assert.equal((await source.getDiscoverSectionItems(books,{page:2})).items.length,0)
   assert.equal((await source.getDiscoverSectionItems({id:'unknown'})).items.length,0)
@@ -97,7 +97,7 @@ test('Condu manhwa has a Chapter 1 shortcut and a searchable, distinct comic edi
   assert.equal(start.mangaId,book.mangaId)
   assert.equal(start.chapterId,(await source.getChapters(manga))[0].chapterId)
   assert.equal((await source.getChapterDetails({sourceManga:manga,chapterId:start.chapterId})).pages.length,24)
-  for (const title of ['','reverend  insanity','MASTER OF GU','Panel Edition','Panel Edition 2','Fang Yuan','Gu Zhen Ren','蛊真人']) {
+  for (const title of ['','reverend  insanity','MASTER OF GU','Panel Edition','Panel Edition 2','Panel Edition 4','Fang Yuan','Gu Zhen Ren','蛊真人']) {
     const hits=await source.getSearchResults({title})
     assert.deepEqual(Array.from(hits.items,item=>item.mangaId),[book.mangaId])
   }
@@ -106,22 +106,28 @@ test('Condu manhwa has a Chapter 1 shortcut and a searchable, distinct comic edi
   await assert.rejects(source.getChapterDetails({sourceManga:manga,chapterId:'../../hidden'}))
   assert.equal(calls.length,0)
 })
-test('Condu manhwa preserves 200 chapter IDs and serves 4559 Panel Edition 2 images in order',async()=>{
+test('Condu manhwa preserves all 200 old chapters and appends 50 more with 801 JPEG pages',async()=>{
   const {source,calls}=run(manhwa)
   const item=(await source.getSearchResults({title:'Reverend Insanity'})).items[0]
   const manga=await source.getMangaDetails(item.mangaId)
   const chapters=await source.getChapters(manga)
   const catalog=require('./ConduManhwa/chapters.json')
   const hash=data=>require('node:crypto').createHash('sha256').update(data).digest('hex')
-  assert.equal(hash(JSON.stringify(catalog)),'3dd08d20c17239dfa22e103c4c4c8404f44a9fb2cdf01cd025bb963ea67f7ef9')
-  assert.equal(chapters.length,200)
-  assert.equal(manga.mangaInfo.additionalInfo.Edition,'Panel Edition 2')
+  assert.equal(hash(JSON.stringify(catalog.slice(0,200))),'3dd08d20c17239dfa22e103c4c4c8404f44a9fb2cdf01cd025bb963ea67f7ef9')
+  assert.equal(hash(JSON.stringify(catalog.slice(200))),'9448eb97e283a91a3b1b3d77a2aed2e8c0e313e5d2d29df7d71b682f92a00342')
+  assert.equal(chapters.length,250)
+  assert.equal(manga.mangaInfo.additionalInfo.Edition,'Panel Edition 2 / Panel Edition 4')
+  assert.equal(manga.mangaInfo.additionalInfo.Chapters,'1–250')
   assert.equal(chapters[5].title,'The Road to the Future Will Be Interesting')
   assert.equal(chapters[0].title,'No Regrets')
   assert.equal(chapters[199].title,'The Yellow Dragon River')
+  assert.equal(chapters[200].title,'The Price of a Loan')
+  assert.equal(chapters[249].title,'His Word')
+  const continuation='https://raw.githubusercontent.com/Condufunder/Condu-Extensions/9d0cd1a9416bd9a42db88d7cc07acdd61d40509a/ConduManhwa/panels/'
+  assert.ok(read('index.html','utf8').includes('href="'+continuation+'201/01.jpg"'))
   const base='https://raw.githubusercontent.com/Condufunder/Condu-Extensions/a23af153fb66f9a10ea89676775c4e7df812e13c/ConduManhwa/panels/'
   assert.ok(read('index.html','utf8').includes('href="'+base+'001/01.webp"'))
-  const urls=new Set(),images=[]
+  const urls=new Set(),images=[],newImages=[]
   for(const [i,chapter] of chapters.entries()) {
     const [n,title,count]=catalog[i]
     assert.equal(chapter.chapNum,i+1)
@@ -136,10 +142,17 @@ test('Condu manhwa preserves 200 chapter IDs and serves 4559 Panel Edition 2 ima
     assert.equal(details.type,'images')
     assert.equal(details.pages.length,count)
     for (const [j,page] of details.pages.entries()){
-      const path=number+'/'+String(j+1).padStart(2,'0')+'.webp'
-      assert.equal(page,base+path)
+      const early=n<=200
+      const path=number+'/'+String(j+1).padStart(2,'0')+(early ? '.webp' : '.jpg')
+      assert.equal(page,(early ? base : continuation)+path)
       urls.add(page)
-      if(process.env.CONDU_PANEL_DIR){
+      if(!early && process.env.CONDU_PANEL4_DIR){
+        const bytes=read(require('node:path').join(process.env.CONDU_PANEL4_DIR,path))
+        assert.equal(bytes.readUInt16BE(0),0xffd8)
+        assert.equal(bytes.readUInt16BE(bytes.length-2),0xffd9)
+        newImages.push(hash(bytes))
+      }
+      if(early && process.env.CONDU_PANEL_DIR){
         const bytes=read(require('node:path').join(process.env.CONDU_PANEL_DIR,path))
         assert.equal(bytes.toString('ascii',0,4),'RIFF')
         assert.equal(bytes.toString('ascii',8,12),'WEBP')
@@ -148,7 +161,11 @@ test('Condu manhwa preserves 200 chapter IDs and serves 4559 Panel Edition 2 ima
       }
     }
   }
-  assert.equal(urls.size,4559)
+  assert.equal(urls.size,5360)
+  if(process.env.CONDU_PANEL4_DIR){
+    assert.equal(new Set(newImages).size,801)
+    assert.equal(hash(newImages.join('\n')),'9c21b110356b3190f6d42c306652ef35bde63f7d68220428ac8421cf9f6cd9c3')
+  }
   if(process.env.CONDU_PANEL_DIR){
     assert.equal(new Set(images).size,4559)
     assert.equal(hash(images.join('\n')),'2fd5e6b2e83d9f1c0ab096e72986dc9934dbb2aeeed3962533012b07dd0fbd85')

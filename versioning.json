@@ -1,5 +1,5 @@
 {
-  "buildTime": "2026-12-30T06:17:57.000Z",
+  "buildTime": "2026-12-30T09:29:43.000Z",
   "builtWith": {
     "toolchain": "1.0.0-alpha.95",
     "types": "1.0.0-alpha.95"
@@ -69,8 +69,8 @@
     },
     {
       "name": "Condu manhwa",
-      "description": "Read all 200 chapters of Reverend Insanity in Panel Edition 2, an unofficial vertical comic.",
-      "version": "1.3.0",
+      "description": "Read chapters 1–250 of Reverend Insanity, an unofficial vertical comic. Now includes chapters 201–250 from Panel Edition 4.",
+      "version": "1.4.0",
       "icon": "icon.png",
       "language": "en",
       "contentRating": "MATURE",
