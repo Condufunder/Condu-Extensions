@@ -10,23 +10,25 @@ https://condufunder.github.io/Condu-Extensions
 
 ## Migrating
 
-Look for **Condu’s Extensions** with **Condu manhwa 1.2.0**, **Ranobes Reader 2.0.1** and **ComixTo Plus 2.2.5**. Paperback can keep showing the old repository headings until you remove those repository entries. The 0.8 repositories remain available separately. Keep your library, backups and downloads while confirming the new sources work. Refresh a title’s chapters and use Add Source to rematch it if needed. Existing source IDs are retained. The app may store preferences, downloads and reading progress separately by version or repository. Reading position inside a chapter can change with the reading format.
+Look for **Condu’s Extensions** with **Condu manhwa 1.3.0**, **Ranobes Reader 2.0.1** and **ComixTo Plus 2.2.5**. Paperback can keep showing the old repository headings until you remove those repository entries. The 0.8 repositories remain available separately. Keep your library, backups and downloads while confirming the new sources work. Refresh a title’s chapters and use Add Source to rematch it if needed. Existing source IDs are retained. The app may store preferences, downloads and reading progress separately by version or repository. Reading position inside a chapter can change with the reading format.
 
 ## Condu manhwa
 
-**Reverend Insanity** is an unofficial vertical comic adaptation of Gu Zhen Ren’s novel. The Panel Edition contains 200 English chapters and 4,866 panels in reading order. Of the 4,559 images, 307 contain two panels. All retain their original 1,080-pixel width. Chapters 9, 12, 66, 147 and 199 have revised scenes.
+**Reverend Insanity** is an unofficial vertical comic adaptation of Gu Zhen Ren’s novel. Panel Edition 2 contains 200 English chapters and 4,865 panels in reading order. Of the 4,559 images, 306 contain two panels. All retain their original 1,080-pixel width.
+
+Compared with v1.2.0, 70 images changed across chapters 1, 5, 6, 14, 141, 165, 182, 195, 196 and 198. Chapter 6 is now titled *The Road to the Future Will Be Interesting*. Chapter 8 keeps its earlier artwork.
 
 1. In **Condu’s Extensions**, tap **Get** or **Update** next to **Condu manhwa**.
 2. Open **Home → Condu manhwa → Start here** to begin chapter 1, *No Regrets*. You can also search for *Reverend Insanity* in this source.
 3. Use vertical scrolling for continuous panels. The ComixTo Plus edition has its own chapter list and reading history.
 
-**Upgrading from 1.0.0 or 1.1.0** keeps the series and chapter IDs. Refresh chapters after updating. Page breaks have moved, so check your place. If a download still shows the previous artwork, download that chapter again.
+**Upgrading** keeps the series and chapter IDs. Refresh chapters after updating. Page counts match v1.2.0, though the artwork within a page may have changed. If a download still shows the previous artwork, download that chapter again.
 
-The extension includes the chapter list. Paperback loads the cover from GitHub Pages and requests each image from a [fixed revision of this repository](https://github.com/Condufunder/Condu-Extensions/tree/efe7b9c11ebf144227152687725dd0ce97325984/ConduManhwa/panels) on raw.githubusercontent.com. GitHub receives the requested paths and ordinary connection information. The extension adds no login, tracking or analytics. Download chapters inside Paperback to read offline.
+The extension includes the chapter list. Paperback loads the cover from GitHub Pages and requests each image from a [fixed revision of this repository](https://github.com/Condufunder/Condu-Extensions/tree/a23af153fb66f9a10ea89676775c4e7df812e13c/ConduManhwa/panels) on raw.githubusercontent.com. GitHub receives the requested paths and ordinary connection information. The extension adds no login, tracking or analytics. Download chapters inside Paperback to read offline.
 
-The [Panel Edition archive](https://github.com/Condufunder/Condu-Extensions/releases/tag/condu-manhwa-v1.2.0) contains only numbered WebP images. The manual import workflow checks the archive checksum, file order and final Git revision before creating a separate image branch. Existing readers keep their original URLs. Earlier archives are available for the [Sequential Edition](https://github.com/Condufunder/Condu-Extensions/releases/tag/condu-manhwa-v1.1.0) and the [original edition](https://github.com/Condufunder/Condu-Extensions/releases/tag/condu-manhwa-v1.0.0).
+The [Panel Edition 2 archive](https://github.com/Condufunder/Condu-Extensions/releases/tag/condu-manhwa-v1.3.0) contains only numbered WebP images. The manual import workflow checks the archive checksum, file order and final Git revision before creating a separate image branch. Existing readers keep their original URLs. Earlier archives are available for the [first Panel Edition](https://github.com/Condufunder/Condu-Extensions/releases/tag/condu-manhwa-v1.2.0), the [Sequential Edition](https://github.com/Condufunder/Condu-Extensions/releases/tag/condu-manhwa-v1.1.0) and the [original edition](https://github.com/Condufunder/Condu-Extensions/releases/tag/condu-manhwa-v1.0.0).
 
-To check every image locally, extract the Panel Edition archive and set `CONDU_PANEL_DIR` to the directory containing `001` through `200` when running `node --test test.cjs`. The software license covers code. The comic and artwork retain their respective rights.
+To check every image locally, extract the Panel Edition 2 archive and set `CONDU_PANEL_DIR` to the directory containing `001` through `200` when running `node --test test.cjs`. The software license covers code. The comic and artwork retain their respective rights.
 
 ## ComixTo Plus
 

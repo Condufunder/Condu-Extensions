@@ -10,8 +10,8 @@ const write = (file,data) => writeFileSync(file,data)
 const json = obj => JSON.stringify(obj,null,2)+'\n'
 const repo = 'https://condufunder.github.io/Condu-Extensions'
 const name = 'Condu’s Extensions'
-const comicVersion = '2.2.5', readerVersion = '2.0.1', manhwaVersion = '1.2.0'
-const panelRoot = 'https://raw.githubusercontent.com/Condufunder/Condu-Extensions/efe7b9c11ebf144227152687725dd0ce97325984/ConduManhwa/panels/'
+const comicVersion = '2.2.5', readerVersion = '2.0.1', manhwaVersion = '1.3.0'
+const panelRoot = 'https://raw.githubusercontent.com/Condufunder/Condu-Extensions/a23af153fb66f9a10ea89676775c4e7df812e13c/ConduManhwa/panels/'
 const author = {name:'Condufunder',github:'https://github.com/Condufunder'}
 const sources = [
   {name:'ComixTo Plus',description:'Find recommendations, hide seen titles, choose chapter groups and translate descriptions.',
@@ -20,12 +20,12 @@ const sources = [
   {name:'Ranobes Reader',description:'Light novels in native text or image pages with shared themes and custom colors.',
    version:readerVersion,icon:'icon.png',language:'en',contentRating:'ADULT',capabilities:[1,16,4,64,32],
    badges:[{label:'Novel',backgroundColor:'#34745B',textColor:'#FFFFFF'}],developers:[author],id:'RanobesReader'},
-  {name:'Condu manhwa',description:'Read the Panel Edition of Reverend Insanity, an unofficial vertical comic with 200 chapters.',
+  {name:'Condu manhwa',description:'Read all 200 chapters of Reverend Insanity in Panel Edition 2, an unofficial vertical comic.',
    version:manhwaVersion,icon:'icon.png',language:'en',contentRating:'MATURE',capabilities:[1,4,64],
    badges:[{label:'Vertical',backgroundColor:'#604F92',textColor:'#FFFFFF'}],developers:[author],id:'ConduManhwa'}
 ]
 const manifest = {
-  buildTime:'2026-12-30T05:13:43.000Z',
+  buildTime:'2026-12-30T06:17:57.000Z',
   builtWith:{toolchain:'1.0.0-alpha.95',types:'1.0.0-alpha.95'},
   repository:{name,description:'Comics and light novels for Paperback 0.9.'},sources
 }

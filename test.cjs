@@ -76,14 +76,14 @@ test('one named repo, three native extensions and matching install URL',async()=
 test('Condu manhwa has a Chapter 1 shortcut and a searchable, distinct comic edition',async()=>{
   const {source,calls}=run(manhwa)
   assert.equal(manifest.sources.find(s=>s.id===manhwa).name,'Condu manhwa')
-  assert.match(read('index.html','utf8'),/Condu manhwa <small>v1\.2\.0/)
+  assert.match(read('index.html','utf8'),/Condu manhwa <small>v1\.3\.0/)
   const [books,first]=await source.getDiscoverSections()
   assert.equal(books.type,2)
   assert.equal(first.type,3)
   const [book]=(await source.getDiscoverSectionItems(books)).items
   assert.equal(book.title,'Reverend Insanity')
   assert.equal(book.mangaId,'reverend-insanity')
-  assert.match(book.subtitle,/Panel Edition/)
+  assert.equal(book.subtitle,'Panel Edition 2 · Chapters 1–200')
   assert.equal(book.type,'prominentCarouselItem')
   assert.equal((await source.getDiscoverSectionItems(books,{page:2})).items.length,0)
   assert.equal((await source.getDiscoverSectionItems({id:'unknown'})).items.length,0)
@@ -97,7 +97,7 @@ test('Condu manhwa has a Chapter 1 shortcut and a searchable, distinct comic edi
   assert.equal(start.mangaId,book.mangaId)
   assert.equal(start.chapterId,(await source.getChapters(manga))[0].chapterId)
   assert.equal((await source.getChapterDetails({sourceManga:manga,chapterId:start.chapterId})).pages.length,24)
-  for (const title of ['','reverend  insanity','MASTER OF GU','Panel Edition','Fang Yuan','Gu Zhen Ren','蛊真人']) {
+  for (const title of ['','reverend  insanity','MASTER OF GU','Panel Edition','Panel Edition 2','Fang Yuan','Gu Zhen Ren','蛊真人']) {
     const hits=await source.getSearchResults({title})
     assert.deepEqual(Array.from(hits.items,item=>item.mangaId),[book.mangaId])
   }
@@ -106,19 +106,20 @@ test('Condu manhwa has a Chapter 1 shortcut and a searchable, distinct comic edi
   await assert.rejects(source.getChapterDetails({sourceManga:manga,chapterId:'../../hidden'}))
   assert.equal(calls.length,0)
 })
-test('Condu manhwa preserves 200 chapter IDs and serves 4559 Panel Edition images in order',async()=>{
+test('Condu manhwa preserves 200 chapter IDs and serves 4559 Panel Edition 2 images in order',async()=>{
   const {source,calls}=run(manhwa)
   const item=(await source.getSearchResults({title:'Reverend Insanity'})).items[0]
   const manga=await source.getMangaDetails(item.mangaId)
   const chapters=await source.getChapters(manga)
   const catalog=require('./ConduManhwa/chapters.json')
   const hash=data=>require('node:crypto').createHash('sha256').update(data).digest('hex')
-  assert.equal(hash(JSON.stringify(catalog)),'5234f388456d2a7194754bfb23ad9c22f9f0eae90e3fd4de7dbce1ac96e562cb')
+  assert.equal(hash(JSON.stringify(catalog)),'3dd08d20c17239dfa22e103c4c4c8404f44a9fb2cdf01cd025bb963ea67f7ef9')
   assert.equal(chapters.length,200)
-  assert.equal(manga.mangaInfo.additionalInfo.Edition,'Panel Edition')
+  assert.equal(manga.mangaInfo.additionalInfo.Edition,'Panel Edition 2')
+  assert.equal(chapters[5].title,'The Road to the Future Will Be Interesting')
   assert.equal(chapters[0].title,'No Regrets')
   assert.equal(chapters[199].title,'The Yellow Dragon River')
-  const base='https://raw.githubusercontent.com/Condufunder/Condu-Extensions/efe7b9c11ebf144227152687725dd0ce97325984/ConduManhwa/panels/'
+  const base='https://raw.githubusercontent.com/Condufunder/Condu-Extensions/a23af153fb66f9a10ea89676775c4e7df812e13c/ConduManhwa/panels/'
   assert.ok(read('index.html','utf8').includes('href="'+base+'001/01.webp"'))
   const urls=new Set(),images=[]
   for(const [i,chapter] of chapters.entries()) {
@@ -150,7 +151,7 @@ test('Condu manhwa preserves 200 chapter IDs and serves 4559 Panel Edition image
   assert.equal(urls.size,4559)
   if(process.env.CONDU_PANEL_DIR){
     assert.equal(new Set(images).size,4559)
-    assert.equal(hash(images.join('\n')),'11cfbf43a134d9335e2085b8523f59c9717d8bd2f717accc32e6f99f54fb6578')
+    assert.equal(hash(images.join('\n')),'2fd5e6b2e83d9f1c0ab096e72986dc9934dbb2aeeed3962533012b07dd0fbd85')
   }
   assert.equal(calls.length,0)
 })
