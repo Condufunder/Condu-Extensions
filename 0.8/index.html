@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#100f16">
+<meta name="referrer" content="no-referrer">
+<title>Condu manhwa · Paperback 0.8</title>
+<link rel="icon" href="ConduManhwaLegacy/includes/icon.png">
+<style>
+*{box-sizing:border-box}
+:root{font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;color:#f8f6ff;background:#100f16;--ink:#d0c2fb;--muted:#bdbacb;--line:#393644}
+body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 82% 6%,#302641,transparent 56%)}
+main{max-width:552px;margin:auto;padding:max(32px,env(safe-area-inset-top)) 22px max(36px,env(safe-area-inset-bottom))}
+header,section,footer,.primary{display:flex;align-items:center}
+header{font-size:14px;font-weight:600;gap:10px;color:var(--ink)}
+header img{border-radius:9px}
+header span{margin-left:auto;font-weight:500;color:var(--muted)}
+h1{font-size:clamp(32px,9vw,46px);line-height:1.1;letter-spacing:-.045em;margin:32px 0 24px}
+section{gap:20px}
+section img{width:39%;height:auto;aspect-ratio:1;border-radius:16px;box-shadow:0 10px 30px #09081370}
+h2{font:600 clamp(23px,6.6vw,34px)/1.08 Georgia,serif;letter-spacing:-.03em;margin:6px 0 10px}
+small{font-size:11px;text-transform:uppercase;letter-spacing:.12em;color:var(--ink);font-weight:650}
+p,li{margin:0;color:var(--muted)}
+section p,details p,footer{font-size:14px}
+a{color:var(--ink);text-underline-offset:3px}
+.primary{gap:8px;justify-content:center;background:var(--ink);color:#201336;font-size:17px;font-weight:680;text-decoration:none;min-height:56px;border-radius:16px;margin:28px 0 4px}
+.primary:active,button:active{opacity:.82}
+a:focus-visible,button:focus-visible,summary:focus-visible{outline:3px solid #aceaff;outline-offset:4px}
+summary{cursor:pointer;min-height:44px;line-height:44px;text-align:center;color:var(--muted);font-size:14px}
+code{display:block;overflow-wrap:anywhere;color:white;line-height:1.5;margin:12px 0;padding:12px;background:#2a2736;border-radius:10px;font-size:13px;-webkit-user-select:all;user-select:all}
+button{border:1px solid #676273;color:white;font:inherit;background:none;font-size:14px;min-height:44px;padding:8px 14px;border-radius:12px;cursor:pointer}
+ol{margin:16px 0 0;padding:24px 0 12px 21px;border-top:1px solid var(--line)}
+li{padding-left:5px;margin-bottom:13px}
+li::marker{color:var(--ink);font-weight:600}
+strong{color:#f7f4ff;font-weight:600}
+footer{gap:12px;justify-content:space-between;border-top:1px solid var(--line);padding-top:18px}
+@media(max-width:370px){main{padding-inline:16px}header{font-size:12px;gap:6px}section{gap:14px}section p{font-size:13px}}
+</style>
+</head>
+<body><main>
+<header><img src="ConduManhwaLegacy/includes/icon.png" alt="" width="34" height="34">Condu’s Extensions<span>Paperback 0.8</span></header>
+<h1>Condu manhwa</h1>
+<section aria-label="Included series">
+<img src="../ConduManhwa/static/cover.jpg" width="900" height="900" alt="Reverend Insanity cover">
+<div><small>Panel Edition 2</small><h2>Reverend Insanity</h2><p>Chapters 1–200</p><p>English · Mature</p></div>
+</section>
+<a class="primary" href="paperback://addRepo?displayName=Condu%E2%80%99s%20Extensions&amp;url=https%3A%2F%2Fcondufunder.github.io%2FCondu-Extensions%2F0.8"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 4v16M4 12h16" stroke="currentColor" stroke-linecap="round" stroke-width="2.2"/></svg>Add to Paperback</a>
+<details><summary>Add manually</summary>
+<p>In Paperback, open <strong>Settings → Extensions</strong> and add this URL as a source repository.</p>
+<code id="url">https://condufunder.github.io/Condu-Extensions/0.8</code>
+<button id="copy" type="button" aria-live="polite">Copy repository URL</button>
+</details>
+<ol>
+<li>Confirm the repository in Paperback. In <strong>Settings → Extensions</strong>, find <strong>Condu’s Extensions</strong> and tap <strong>Get</strong> beside <strong>Condu manhwa</strong>.</li>
+<li>Open <strong>Discover → Condu manhwa</strong>, then choose <strong>Reverend Insanity</strong>.</li>
+<li>Start with <strong>Ch. 1 · No Regrets</strong>. Choose vertical scrolling for continuous panels.</li>
+</ol>
+<footer><a href="../">Using Paperback 0.9?</a><a href="https://github.com/Condufunder/Condu-Extensions">GitHub ↗</a></footer>
+</main>
+<script>
+const button = document.getElementById('copy')
+button.addEventListener('click', async () => {
+  const url = document.getElementById('url')
+  try {
+    await navigator.clipboard.writeText(url.textContent)
+    button.textContent = 'Copied'
+  } catch {
+    button.textContent = 'Press and hold the URL to copy'
+    window.getSelection()?.selectAllChildren(url)
+  }
+})
+</script>
+</body>
+</html>

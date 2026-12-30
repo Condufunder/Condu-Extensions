@@ -1,0 +1,27 @@
+{
+  "buildTime": "2026-12-30T06:17:57.000Z",
+  "sources": [
+    {
+      "id": "ConduManhwaLegacy",
+      "name": "Condu manhwa",
+      "author": "Condufunder",
+      "desc": "Read all 200 chapters of Reverend Insanity in Panel Edition 2, an unofficial vertical comic.",
+      "website": "https://github.com/Condufunder/Condu-Extensions",
+      "contentRating": "MATURE",
+      "version": "1.3.0",
+      "icon": "icon.png",
+      "tags": [
+        {
+          "text": "English",
+          "type": "info"
+        }
+      ],
+      "websiteBaseURL": "https://condufunder.github.io/Condu-Extensions/0.8",
+      "intents": 5
+    }
+  ],
+  "builtWith": {
+    "toolchain": "0.8.7",
+    "types": "0.8.7"
+  }
+}
