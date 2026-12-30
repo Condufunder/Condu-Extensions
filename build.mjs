@@ -111,3 +111,6 @@ for (const [idx,src] of [c,r,m].entries()) {
 write('versioning.json',json(manifest))
 const link='paperback://addRepo?displayName='+encodeURIComponent(name)+'&amp;url='+repo
 write('index.html',read('install.html').replaceAll('@@LINK@@',link).replaceAll('@@SITE@@',repo).replaceAll('@@NAME@@',name).replaceAll('@@COMIC@@',comicVersion).replaceAll('@@READER@@',readerVersion).replaceAll('@@MANHWA@@',manhwaVersion).replaceAll('@@PANELS@@',panelRoot))
+
+// Package the same catalog separately for Paperback 0.8.
+await import('./build-08.mjs')

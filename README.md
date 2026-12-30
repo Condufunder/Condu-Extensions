@@ -1,12 +1,24 @@
 # Condu’s Extensions
 
-[Add to Paperback 0.9](https://condufunder.github.io/Condu-Extensions/) · [Manifest](versioning.json) · [License](LICENSE)
+[Add to Paperback 0.9](https://condufunder.github.io/Condu-Extensions/) · [Condu manhwa for Paperback 0.8](https://condufunder.github.io/Condu-Extensions/0.8/) · [Manifest](versioning.json) · [License](LICENSE)
 
 This repository includes three Paperback 0.9 extensions, **Condu manhwa**, **ComixTo Plus** and **Ranobes Reader**. Open the installer in Safari, add the repository, then tap **Get** for each source you want. For manual setup use **Settings → Extensions → + → Source Repository** with this base URL.
 
 ```
 https://condufunder.github.io/Condu-Extensions
 ```
+
+## Paperback 0.8
+
+[Open the 0.8 installer in Safari](https://condufunder.github.io/Condu-Extensions/0.8/) and tap **Add to Paperback**. For manual setup, add the following source repository in **Settings → Extensions**.
+
+```
+https://condufunder.github.io/Condu-Extensions/0.8
+```
+
+Under **Condu’s Extensions**, tap **Get** for **Condu manhwa**. Open **Discover → Condu manhwa → Reverend Insanity** and select **Ch. 1 · No Regrets**. Use vertical scrolling for the continuous artwork.
+
+The 0.8 repository contains only Condu manhwa. Both versions share the same 200 chapters and images. The 0.8 source ID is `ConduManhwaLegacy` so each version gets its own updates. Paperback may keep progress and downloads separate.
 
 ## Migrating
 
@@ -149,7 +161,9 @@ The sources contact their respective websites for catalogs, chapters, images and
 
 ## Build and verification
 
-Use Node 22 or newer. Run `node build.mjs` and `node --test test.cjs`. The tests need `pngjs` version 7, available with `npm install --no-save --package-lock=false pngjs@7`. The builder verifies pinned distributions before packaging. For an offline build provide a directory with the three pinned files named `comix.js`, `ranobes.js` and `renderer.js` as its first argument. Tests run the installable bundles with a simulated 0.9 bridge, synthetic site responses and PNG decoding. No user data or downloaded novels are included. Live websites and iPhone rendering require separate checks.
+Use Node 22 or newer. Run `node build.mjs` and `node --test test.cjs test-08.cjs` for both versions. The 0.9 tests need `pngjs` version 7, available with `npm install --no-save --package-lock=false pngjs@7`. The builder verifies pinned distributions before packaging. For an offline build provide a directory with the three pinned files named `comix.js`, `ranobes.js` and `renderer.js` as its first argument. Tests run the installable bundles with a simulated 0.9 bridge, synthetic site responses and PNG decoding. No user data or downloaded novels are included. Live websites and iPhone rendering require separate checks.
+
+To rebuild only 0.8 offline, run `node build-08.mjs` and `node --test test-08.cjs`. The builder wraps the checked-in 0.9 catalog with `manhwa-08.js`. The tests simulate the Paperback 0.8 factories and compare each chapter and page URL with 0.9.
 
 ## Credits
 
